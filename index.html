@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Ghost Paper</title>
+    <title>Ghost Paper — Control Portal</title>
     <style>
       :root {
         --ink: #14213d;
@@ -65,8 +65,13 @@
       }
       header small {
         display: block;
-        opacity: 0.8;
+        opacity: 0.85;
         font-size: 13px;
+      }
+      header a {
+        color: #fff;
+        font-weight: 600;
+        margin-left: 16px;
       }
       #state {
         text-align: right;
@@ -82,7 +87,7 @@
       }
       main {
         display: grid;
-        grid-template-columns: 1fr 1.5fr 1fr;
+        grid-template-columns: 1fr 1.4fr 1.1fr;
         gap: 16px;
         padding: 16px 24px;
         min-height: 0;
@@ -103,24 +108,31 @@
           serif;
         margin: 0 0 6px;
       }
+      hr {
+        border: 0;
+        border-top: 1px solid var(--line);
+        margin: 16px 0;
+      }
       p {
-        margin: 0 0 12px;
+        margin: 0 0 10px;
         color: var(--muted);
+        font-size: 14px;
       }
       label {
         display: block;
         font-weight: 600;
-        margin: 10px 0 4px;
+        margin: 8px 0 4px;
+        font-size: 14px;
       }
       input {
         width: 100%;
-        padding: 9px 10px;
+        padding: 8px 10px;
         border: 1px solid var(--line);
         border-radius: 6px;
         font: inherit;
       }
       button {
-        margin-top: 12px;
+        margin-top: 10px;
         background: var(--ink);
         color: #fff;
         border: 0;
@@ -130,15 +142,18 @@
         font-weight: 600;
         cursor: pointer;
       }
-      button:focus-visible,
-      input:focus-visible {
-        outline: 3px solid var(--blue);
-        outline-offset: 2px;
+      button.live-btn {
+        background: var(--green);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
       }
       .msg {
         min-height: 1.4em;
-        margin-top: 10px;
+        margin-top: 8px;
         font-weight: 600;
+        font-size: 14px;
       }
       .ok {
         color: var(--green);
@@ -147,7 +162,7 @@
         color: var(--red);
       }
       dl {
-        margin: 0 0 12px;
+        margin: 0 0 10px;
         display: grid;
         grid-template-columns: auto 1fr;
         gap: 4px 12px;
@@ -171,7 +186,8 @@
       #qs {
         columns: 2;
         margin: 0;
-        padding-left: 26px;
+        padding-left: 24px;
+        user-select: none;
       }
       #qs li {
         break-inside: avoid;
@@ -185,16 +201,14 @@
         padding: 8px;
         border-radius: 6px;
       }
-      #ptitle {
-        font-weight: 700;
-        margin: 14px 0 6px;
+      .set-card {
+        background: var(--paper);
+        border-radius: 6px;
+        padding: 8px;
+        margin-top: 8px;
+        font-size: 13px;
       }
-      #result {
-        flex: 1;
-        min-height: 0;
-        overflow: auto;
-      }
-      @media (max-width: 900px) {
+      @media (max-width: 960px) {
         body {
           height: auto;
         }
@@ -208,59 +222,102 @@
     <header>
       <div>
         <h1>Ghost Paper</h1>
-        <small>Secure exam paper release</small>
+        <small
+          >Secure Exam Release Control •
+          <a href="/student" target="_blank">Open Student Portal →</a></small
+        >
       </div>
       <div id="state">
         <div id="label">Connecting to backend...</div>
         <div id="timer"></div>
       </div>
     </header>
+
     <main>
+      <!-- COLUMN 1: TRUSTEE APPROVALS (ONLINE + OFFLINE) -->
       <section>
-        <h2>Trustee approval</h2>
+        <h2>Online Trustee Approval (3 of 5)</h2>
         <p>
-          Choose your trustee file. This page checks the issued paper set and
-          then sends your approval.
+          Upload <code>trustee_N.json</code> to verify the manifest and approve
+          release.
         </p>
-        <label for="tfile">Trustee file (trustee_N.json)</label>
+        <label for="tfile">Online Trustee File</label>
         <input id="tfile" type="file" accept=".json" />
-        <button id="approve">Approve release</button>
+        <button id="approve">Approve Online Release</button>
         <div id="tmsg" class="msg"></div>
+
+        <hr />
+
+        <h2>Offline Trustee Dispatch (2 of 2)</h2>
+        <p>
+          Opens <strong>1.5 hours before T</strong> for offline centres
+          (401–500). Generates 4 jumbled sets + ≤200B payload.
+        </p>
+        <label for="otfile"
+          >Offline Trustee File (offline_trustee_1/2.json)</label
+        >
+        <input id="otfile" type="file" accept=".json" />
+        <button id="oapprove">Approve Offline Dispatch</button>
+        <div id="otmsg" class="msg"></div>
+
+        <label for="ocid">Offline Centre Number (401–500)</label>
+        <input id="ocid" type="number" min="401" max="500" value="401" />
+        <button id="odispatch">Generate & Send 4 Encrypted Sets</button>
+        <div id="odmsg" class="msg"></div>
+        <div id="oresult"></div>
       </section>
 
+      <!-- COLUMN 2: ONLINE CENTRE ACCESS & AUTO-LIVE -->
       <section>
-        <h2>Centre access</h2>
+        <h2>Online Centre Control (1–400)</h2>
         <p>
-          Enter your centre number and credential. Your paper opens only while
-          the release is open.
+          When the timer reaches <code>00:00</code>,
+          <strong>Approve & Go Live</strong> is auto-clicked so students can
+          unlock papers.
         </p>
-        <label for="cid">Centre number (1 to 500)</label>
+        <button id="golive" class="live-btn" disabled>
+          Approve & Go Live (Auto at 00:00)
+        </button>
+        <div id="livemsg" class="msg"></div>
+
+        <hr />
+
+        <h2>Centre Verification View</h2>
+        <p>
+          View assigned questions (secret codes & keys are never displayed).
+        </p>
+        <label for="cid">Centre Number (1 to 500)</label>
         <input id="cid" type="number" min="1" max="500" />
-        <label for="cred">Centre credential</label>
+        <label for="cred">Centre Credential</label>
         <input id="cred" type="password" autocomplete="off" />
-        <button id="open">Open my paper</button>
+        <button id="open">Verify & Preview Paper</button>
         <div id="cmsg" class="msg"></div>
         <div id="result">
-          <div id="ptitle"></div>
+          <div id="ptitle" style="font-weight: 700; margin: 10px 0 6px"></div>
           <ol id="qs"></ol>
         </div>
       </section>
 
+      <!-- COLUMN 3: RELEASE DETAILS & AUDIT LOG -->
       <section>
-        <h2>Release details</h2>
+        <h2>Release Details</h2>
         <dl>
           <dt>Papers issued</dt>
           <dd id="papers">-</dd>
-          <dt>Approvals needed</dt>
+          <dt>Online approvals</dt>
           <dd id="need">-</dd>
-          <dt>Release time</dt>
+          <dt>Offline approvals</dt>
+          <dd id="oneed">-</dd>
+          <dt>Online Live Status</dt>
+          <dd id="lstat">NOT LIVE</dd>
+          <dt>Release time (T)</dt>
           <dd id="when">-</dd>
           <dt>Access window</dt>
           <dd id="win">-</dd>
         </dl>
-        <p>Paper set fingerprint<br /><code id="fp">-</code></p>
+        <p>Manifest Fingerprint<br /><code id="fp">-</code></p>
         <h2>
-          Audit log
+          Audit Log
           <span
             id="intact"
             class="ok"
@@ -297,6 +354,7 @@
           throw new Error(d.error || "Request failed (" + r.status + ")");
         return d;
       }
+
       const mmss = (s) => {
         s = Math.max(0, s);
         return (
@@ -315,7 +373,6 @@
         document.body.dataset.s = key;
       };
 
-      // Same rule as the backend: sha256 of "center_id:paper_hash\n" lines in centre order.
       async function paperSetFingerprint() {
         const { papers } = await api("/api/papers");
         const text = papers
@@ -332,6 +389,29 @@
       }
 
       let deadline = 0;
+      let currentPhase = "";
+      let autoClicked = false;
+
+      async function triggerGoLive(isAuto) {
+        try {
+          await api("/api/go-live", { auto: isAuto });
+          say(
+            "livemsg",
+            isAuto
+              ? "Timer hit 00:00 — Online Centre auto-approved & LIVE!"
+              : "Online Centre approved & LIVE!",
+            true,
+          );
+          $("golive").disabled = true;
+          $("golive").textContent = "Online Exam is LIVE";
+        } catch (e) {
+          say("livemsg", e.message, false);
+        }
+        refresh();
+      }
+
+      $("golive").onclick = () => triggerGoLive(false);
+
       setInterval(() => {
         if (!deadline) {
           $("timer").textContent = "";
@@ -341,7 +421,13 @@
         $("timer").textContent = mmss(left);
         if (left <= 0) {
           deadline = 0;
-          refresh();
+          // Auto-click the Approve & Go Live button when countdown to start hits 00:00
+          if (currentPhase === "APPROVED_WAITING_FOR_START" && !autoClicked) {
+            autoClicked = true;
+            setTimeout(() => triggerGoLive(true), 400);
+          } else {
+            refresh();
+          }
         }
       }, 1000);
 
@@ -349,27 +435,48 @@
         try {
           const s = await api("/api/status"),
             st = s.status;
-          $("papers").textContent = s.papers;
-          $("need").textContent = s.threshold + " trustees";
+          currentPhase = st.state;
+          $("papers").textContent = s.papers + " (400 On / 100 Off)";
+          $("need").textContent =
+            st.approvals || s.threshold + "/" + s.threshold;
+          $("oneed").textContent = st.offline_approvals;
+          $("lstat").textContent = st.online_live ? "LIVE" : "NOT LIVE";
+          $("lstat").className = st.online_live ? "ok" : "";
           $("when").textContent = new Date(
             s.release_time * 1000,
           ).toLocaleTimeString();
           $("win").textContent = s.window_minutes + " minutes";
           $("fp").textContent = s.manifest_hash.slice(0, 32) + "...";
+
           deadline = 0;
-          if (st.state === "AWAITING_APPROVALS")
+          if (st.state === "AWAITING_APPROVALS") {
             setState("Waiting for trustees: " + st.approvals, "wait");
-          else if (st.state === "APPROVED_WAITING_FOR_START") {
+            $("golive").disabled = true;
+          } else if (st.state === "APPROVED_WAITING_FOR_START") {
             setState("Approved. Opens in", "soon");
             deadline = Date.now() + st.opens_in_seconds * 1000;
+            $("golive").disabled = true;
           } else if (st.state === "OPEN") {
             setState("Release open. Time left", "open");
             deadline = Date.now() + st.seconds_left * 1000;
+            if (!st.online_live) {
+              $("golive").disabled = false;
+              // If already open and not live yet (e.g. T was 0), auto-trigger live
+              if (!autoClicked) {
+                autoClicked = true;
+                triggerGoLive(true);
+              }
+            } else {
+              $("golive").disabled = true;
+              $("golive").textContent = "Online Exam is LIVE";
+            }
           } else {
             setState("Release closed", "closed");
+            $("golive").disabled = true;
             $("qs").innerHTML = "";
             $("ptitle").textContent = "";
           }
+
           const l = await api("/api/log");
           $("intact").textContent = l.intact ? "(intact)" : "(tampered)";
           $("intact").className = l.intact ? "ok" : "err";
@@ -387,7 +494,7 @@
             .join("\n");
         } catch (e) {
           deadline = 0;
-          setState("Backend offline. Start server.py", "off");
+          setState("Backend offline. Start server.js", "off");
         }
       }
 
@@ -407,18 +514,65 @@
             "tmsg",
             "Trustee " +
               t.trustee_id +
-              " approved. Status: " +
-              (res.approvals || res.state),
+              " approved (" +
+              (res.approvals || res.state) +
+              ")",
             true,
           );
         } catch (e) {
+          say("tmsg", e.message, false);
+        }
+        refresh();
+      };
+
+      $("oapprove").onclick = async () => {
+        const f = $("otfile").files[0];
+        if (!f)
+          return say("otmsg", "Choose an offline_trustee_N.json file.", false);
+        try {
+          const t = JSON.parse(await f.text());
+          const res = await api("/api/offline/approve", {
+            trustee_id: t.trustee_id,
+            token: t.token,
+            shares: t.shares,
+          });
           say(
-            "tmsg",
-            e.message === "invalid request"
-              ? "That is not a valid trustee file."
-              : e.message,
-            false,
+            "otmsg",
+            "Offline Trustee " +
+              t.trustee_id +
+              " approved (" +
+              res.offline_approvals +
+              ")",
+            true,
           );
+        } catch (e) {
+          say("otmsg", e.message, false);
+        }
+        refresh();
+      };
+
+      $("odispatch").onclick = async () => {
+        $("oresult").innerHTML = "";
+        try {
+          const r = await api("/api/offline/dispatch", {
+            center_id: Number($("ocid").value),
+          });
+          say(
+            "odmsg",
+            `Dispatched 4 jumbled sets to Centre ${r.center_id} (Compact Payload: ${r.payload_bytes} bytes <= 200B)`,
+            true,
+          );
+          $("oresult").innerHTML =
+            `<div class="set-card"><strong>Compact Release Payload (${r.payload_bytes} B):</strong><br><code style="word-break:break-all;">${r.compact_release_payload}</code></div>` +
+            r.sets
+              .map(
+                (s) =>
+                  `<div class="set-card"><strong>Set ${s.set}</strong> (${s.question_count} jumbled Qs)<br>
+               Key: <code>${s.set_decryption_key.slice(0, 16)}...</code> (encrypted)</div>`,
+              )
+              .join("");
+        } catch (e) {
+          say("odmsg", e.message, false);
         }
         refresh();
       };
@@ -431,20 +585,14 @@
             center_id: Number($("cid").value),
             credential: $("cred").value.trim(),
           });
-          say("cmsg", "Paper unlocked.", true);
+          say("cmsg", "Paper verified (read-only preview).", true);
           $("ptitle").textContent =
-            r.paper_id + ": " + r.questions.length + " questions";
+            r.paper_id + " (" + r.questions.length + " questions)";
           $("qs").innerHTML = r.questions
             .map((q) => "<li>" + q.text + "</li>")
             .join("");
         } catch (e) {
-          say(
-            "cmsg",
-            e.message === "invalid request"
-              ? "Enter a centre number and credential."
-              : e.message,
-            false,
-          );
+          say("cmsg", e.message, false);
         }
         refresh();
       };

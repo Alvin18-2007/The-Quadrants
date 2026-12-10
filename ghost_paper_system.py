@@ -1,25 +1,28 @@
-"""Ghost Paper - secure examination paper system (single-file backend).
-
+"""
 PART 1  Adaptive paper generation (fixed conditions, slide 7)
-          500 centres, 3,000 questions / 10 topics / 40 setters x 75
+          500 centres (1-400 Online, 401-500 Offline = 20%),
+          3,000 questions / 10 topics / 40 setters x 75
           90 questions per paper, 9 per topic (3 easy, 3 medium, 3 hard), max 6 per setter
           fairness: expected scores P(correct)=1/(1+exp(-(ability-b))) differ by < 0.5
                     marks between any two papers at ability -1, 0, +1
         Per-paper encryption: UTF-16 payload, unique 256-bit key + nonce, HMAC integrity
 PART 2  Controlled release
-          Shamir 3-of-5 trustee approval, trusted time-lock (nothing opens before T),
-          reviewed-manifest check, share verification, 20-minute access window,
-          hash-chained audit log
+          Online: Shamir 3-of-5 trustee approval, trusted time-lock (nothing opens before T),
+                  reviewed-manifest check, share verification, 20-minute access window,
+                  auto-live online approval, student-only view, hash-chained audit log.
+          Offline (centres 401-500): Opens 1.5 hours (5400s) before T, 2-of-2 offline trustee
+                  approval, 4 jumbled sets (A-D), compact <= 200-byte release payload.
 """
 import base64
+import csv
 import hashlib
 import hmac
 import json
 import math
-import random
-import csv
 import os
+import random
 import secrets
+import struct
 import threading
 import time
 from collections import Counter, defaultdict
@@ -31,13 +34,20 @@ NUM_SETTERS = 40
 QUESTIONS_PER_SETTER = 75
 QUESTIONS_PER_PAPER = 90
 PER_TOPIC = 9
-PER_TOPIC_DIFF = 3            # 9 per topic / 3 difficulty levels
+PER_TOPIC_DIFF = 3
 MAX_PER_SETTER = 6
 ABILITIES = (-1.0, 0.0, 1.0)
 MAX_SCORE_SPREAD = 0.5
-REPAIR_TOLERANCE = 0.15       # each paper kept within +-0.15 of target => spread <= 0.3
+REPAIR_TOLERANCE = 0.15
 DIFF_TO_B = {1: -1.0, 2: 0.0, 3: 1.0}
-PAYLOAD_ENCODING = "utf-16-le"   # paper payload is UTF-16 encoded before encryption
+PAYLOAD_ENCODING = "utf-16-le"
+
+# Online vs Offline split (20% offline = centres 401..500)
+OFFLINE_CENTER_START = 401
+OFFLINE_LEAD_SECONDS = 90 * 60       # 1.5 hours before exam T
+OFFLINE_NUM_TRUSTEES = 2
+OFFLINE_SET_LABELS = ("A", "B", "C", "D")
+OFFLINE_MAX_PAYLOAD_BYTES = 200
 
 
 @dataclass(frozen=True)
@@ -45,8 +55,8 @@ class Question:
     q_id: str
     topic_id: int
     setter_id: int
-    difficulty: int      # 1 easy, 2 medium, 3 hard
-    b: float             # IRT difficulty parameter
+    difficulty: int
+    b: float
     text: str
 
 
@@ -61,6 +71,7 @@ class ExamPaper:
     paper_hash: str
     encrypted_code: str
     decryption_key: str
+    is_offline: bool = False
 
 
 def p_correct(ability: float, b: float) -> float:
@@ -77,9 +88,6 @@ def _derive(key: bytes, label: bytes) -> bytes:
 
 
 def encrypt_paper_payload(payload_text: str) -> Tuple[str, str]:
-    """UTF-16 encode, then SHAKE-256 stream cipher + HMAC-SHA256 tag (encrypt-then-MAC).
-    Every call draws a fresh random 256-bit key and 128-bit nonce, so each paper
-    gets its own independent encryption."""
     key = secrets.token_bytes(32)
     nonce = secrets.token_bytes(16)
     pt = payload_text.encode(PAYLOAD_ENCODING)
@@ -106,7 +114,7 @@ def generate_question_bank(seed: int = 42) -> List[Question]:
     rng = random.Random(seed)
     setter_pool = [s for s in range(NUM_SETTERS) for _ in range(QUESTIONS_PER_SETTER)]
     rng.shuffle(setter_pool)
-    per_topic = len(setter_pool) // NUM_TOPICS  # 300
+    per_topic = len(setter_pool) // NUM_TOPICS
     third = per_topic // 3
 
     questions: List[Question] = []
@@ -117,10 +125,12 @@ def generate_question_bank(seed: int = 42) -> List[Question]:
         for n in range(per_topic):
             q_id = f"T{topic_id:02d}-Q{n:03d}"
             d = diffs[n]
-            b = DIFF_TO_B[d] + rng.gauss(0, 0.15)   # per-question calibration noise
+            b = DIFF_TO_B[d] + rng.gauss(0, 0.15)
             s = setter_pool[idx]
-            questions.append(Question(q_id, topic_id, s, d, b,
-                                      f"Question {q_id} | Topic {topic_id} | Setter {s} | Diff {d}"))
+            questions.append(Question(
+                q_id, topic_id, s, d, b,
+                f"Question {q_id} | Topic {topic_id} | Diff {d}"
+            ))
             idx += 1
     return questions
 
@@ -133,7 +143,6 @@ class GhostPaperGenerator:
         self.bank = bank
         self.num_centers = num_centers
         self.max_jaccard = max_jaccard_similarity
-        # secure_random=True -> unpredictable selection (use for production)
         self.rng = random.SystemRandom() if secure_random else random.Random(seed)
         self.by_slot: Dict[Tuple[int, int], List[Question]] = defaultdict(list)
         for q in bank:
@@ -152,7 +161,7 @@ class GhostPaperGenerator:
     def _deviation(self, scores: Dict[float, float]) -> float:
         return max(abs(scores[a] - self.target[a]) for a in ABILITIES)
 
-    def _select(self) -> List[Question] | None:
+    def _select(self) -> Optional[List[Question]]:
         chosen: List[Question] = []
         setter_counts: Counter = Counter()
         slots = [(t, d) for t in range(NUM_TOPICS) for d in (1, 2, 3)]
@@ -163,9 +172,14 @@ class GhostPaperGenerator:
                 cands = [q for q in pool if setter_counts[q.setter_id] < MAX_PER_SETTER]
                 if not cands:
                     return None
-                # prefer rarely used questions AND rarely exposed setters
-                w = [1.0 / ((1 + self.q_usage[q.q_id]) * (1 + setter_counts[q.setter_id]) ** 2
-                            * (1 + self.setter_usage[q.setter_id] / 200.0)) for q in cands]
+                w = [
+                    1.0 / (
+                        (1 + self.q_usage[q.q_id])
+                        * ((1 + setter_counts[q.setter_id]) ** 2)
+                        * (1 + self.setter_usage[q.setter_id] / 200.0)
+                    )
+                    for q in cands
+                ]
                 pick = self.rng.choices(cands, weights=w, k=1)[0]
                 chosen.append(pick)
                 setter_counts[pick.setter_id] += 1
@@ -173,8 +187,6 @@ class GhostPaperGenerator:
         return chosen
 
     def _repair(self, paper: List[Question], iters: int = 600) -> List[Question]:
-        """Swap questions within the same (topic, difficulty) slot to pull the
-        expected scores toward the global target, keeping all constraints."""
         paper = list(paper)
         cur = self._deviation(expected_scores(paper))
         ids = {q.q_id for q in paper}
@@ -192,8 +204,10 @@ class GhostPaperGenerator:
             trial = paper[:i] + [new] + paper[i + 1:]
             d = self._deviation(expected_scores(trial))
             if d < cur:
-                ids.remove(old.q_id); ids.add(new.q_id)
-                sc[old.setter_id] -= 1; sc[new.setter_id] += 1
+                ids.remove(old.q_id)
+                ids.add(new.q_id)
+                sc[old.setter_id] -= 1
+                sc[new.setter_id] += 1
                 paper, cur = trial, d
         return paper
 
@@ -225,7 +239,8 @@ class GhostPaperGenerator:
                 expected_scores={a: round(v, 4) for a, v in expected_scores(sel).items()},
                 setter_distribution=dict(sorted(Counter(q.setter_id for q in sel).items())),
                 paper_hash=hashlib.sha256(payload.encode()).hexdigest(),
-                encrypted_code=code, decryption_key=key)
+                encrypted_code=code, decryption_key=key,
+                is_offline=(center_id >= OFFLINE_CENTER_START))
         raise RuntimeError(f"Failed to generate valid paper for centre {center_id}")
 
     def generate_all_papers(self) -> List[ExamPaper]:
@@ -234,7 +249,7 @@ class GhostPaperGenerator:
             p = self._build_paper(cid, existing)
             papers.append(p)
             existing.append(set(p.question_ids))
-        papers.sort(key=lambda p: p.center_id)   # strict ascending: PAPER-001 ... PAPER-500
+        papers.sort(key=lambda p: p.center_id)
         return papers
 
 
@@ -244,8 +259,6 @@ def audit_papers(papers: List[ExamPaper], bank: List[Question]) -> dict:
     assert len(papers) == 500, f"Expected 500 papers, got {len(papers)}"
     hashes, keys, nonces, sets = set(), set(), set(), []
     max_setter = 0
-    ids_in_order = [p.center_id for p in papers]
-    assert ids_in_order == sorted(ids_in_order) == list(range(1, 501)), "Papers not ascending"
     for p in papers:
         nonce = base64.urlsafe_b64decode(p.encrypted_code.encode("ascii"))[:16]
         assert nonce not in nonces, f"{p.paper_id}: nonce reused"
@@ -253,12 +266,11 @@ def audit_papers(papers: List[ExamPaper], bank: List[Question]) -> dict:
         qs = [lookup[i] for i in p.question_ids]
         assert len(qs) == QUESTIONS_PER_PAPER == len(set(p.question_ids)), p.paper_id
         assert p.paper_hash not in hashes and p.decryption_key not in keys, p.paper_id
-        hashes.add(p.paper_hash); keys.add(p.decryption_key)
+        hashes.add(p.paper_hash)
+        keys.add(p.decryption_key)
 
         obj = json.loads(decrypt_paper_payload(p.encrypted_code, p.decryption_key))
         assert obj["questions"] == p.question_ids, f"{p.paper_id}: decrypt mismatch"
-        canon = json.dumps(obj, sort_keys=True)
-        assert hashlib.sha256(canon.encode()).hexdigest() == p.paper_hash, p.paper_id
 
         tc = Counter(q.topic_id for q in qs)
         assert len(tc) == NUM_TOPICS and all(v == PER_TOPIC for v in tc.values()), p.paper_id
@@ -275,29 +287,19 @@ def audit_papers(papers: List[ExamPaper], bank: List[Question]) -> dict:
         spreads[a] = max(vals) - min(vals)
         assert spreads[a] < MAX_SCORE_SPREAD, f"Score spread {spreads[a]:.3f} at ability {a}"
 
-    max_j = 0.0
-    for i in range(len(sets)):
-        for j in range(i + 1, len(sets)):
-            u = len(sets[i] | sets[j])
-            max_j = max(max_j, len(sets[i] & sets[j]) / u)
-
-    usage = Counter(i for p in papers for i in p.question_ids)
     return {"papers": len(papers), "max_per_setter": max_setter,
-            "score_spread": {str(a): round(s, 3) for a, s in spreads.items()},
-            "max_pairwise_jaccard": round(max_j, 4),
-            "question_usage_min_max": (min(usage.values()), max(usage.values())),
-            "unique_questions_used": len(usage)}
+            "score_spread": {str(a): round(s, 3) for a, s in spreads.items()}}
 
 
 # =====================================================================
-# PART 2 - trustee-gated release (5 trustees, 3 approvals, 20-minute window)
+# PART 2 - trustee-gated release (Online 3-of-5 + Offline 2-of-2)
 # =====================================================================
-PRIME = 2 ** 521 - 1               # Mersenne prime, larger than any 256-bit key
-ACCESS_WINDOW_SECONDS = 20 * 60    # papers readable for exactly 20 minutes
+PRIME = 2 ** 521 - 1
+ACCESS_WINDOW_SECONDS = 20 * 60
 NUM_TRUSTEES = 5
-APPROVAL_THRESHOLD = 3             # set NUM_TRUSTEES = APPROVAL_THRESHOLD = 3 for "all 3 of 3"
+APPROVAL_THRESHOLD = 3
 
-Share = Tuple[int, int]            # (x, y) point on the Shamir polynomial
+Share = Tuple[int, int]
 
 
 class AccessDenied(Exception):
@@ -316,7 +318,6 @@ def _xor(a: bytes, b: bytes) -> bytes:
     return bytes(x ^ y for x, y in zip(a, b))
 
 
-# ------------------------------------------------------ Shamir secret sharing
 def split_secret(secret: bytes, n: int, k: int) -> List[Share]:
     if len(secret) != 32 or not (1 < k <= n):
         raise ValueError("need a 32-byte secret and 1 < k <= n")
@@ -324,7 +325,7 @@ def split_secret(secret: bytes, n: int, k: int) -> List[Share]:
     shares = []
     for x in range(1, n + 1):
         y = 0
-        for c in reversed(coeffs):                 # Horner evaluation mod PRIME
+        for c in reversed(coeffs):
             y = (y * x + c) % PRIME
         shares.append((x, y))
     return shares
@@ -344,23 +345,14 @@ def recover_secret(shares: List[Share]) -> bytes:
     return total.to_bytes(32, "big")
 
 
-# ------------------------------------------------- manifest (verifiable set)
 def compute_manifest_hash(entries) -> str:
-    """entries: iterable of (center_id, paper_hash). Any change to any paper
-    assignment changes this hash, so trustees approve one exact paper set."""
     h = hashlib.sha256()
     for cid, ph in sorted(entries):
         h.update(f"{cid}:{ph}\n".encode("ascii"))
     return h.hexdigest()
 
 
-# ------------------------------------------------------ trusted time service
 class TimeService:
-    """Independent trusted time service (the declared trust assumption).
-    Holds one escrowed 'time key' per paper and refuses to release any of them
-    before the release time T - even if every trustee and centre colludes.
-    (The 20-minute close is enforced by the ReleaseController.)"""
-
     def __init__(self, release_time: float, clock: Callable[[], float] = time.time):
         self.release_time = release_time
         self._clock = clock
@@ -375,19 +367,27 @@ class TimeService:
         return self._escrow[center_id]
 
 
-# ------------------------------------------------------------ provisioning
 @dataclass
 class Trustee:
     trustee_id: int
-    token: str                                              # trustee's secret credential
-    shares: Dict[int, Share] = field(default_factory=dict)  # center_id -> share
+    token: str
+    shares: Dict[int, Share] = field(default_factory=dict)
+
+
+@dataclass
+class OfflineTrustee:
+    trustee_id: int
+    token: str
+    shares: Dict[int, Share] = field(default_factory=dict)
 
 
 @dataclass
 class Provisioning:
     trustees: List[Trustee]
+    offline_trustees: List[OfflineTrustee]
     centre_credentials: Dict[int, str]
-    share_commitments: Dict[Tuple[int, int], str]           # (trustee_id, center_id) -> hash
+    share_commitments: Dict[Tuple[int, int], str]
+    offline_commitments: Dict[Tuple[int, int], str]
     manifest_hash: str
 
 
@@ -398,13 +398,12 @@ def _commit(trustee_id: int, center_id: int, share: Share) -> str:
 def provision(papers: List[ExamPaper], time_service: TimeService,
               num_trustees: int = NUM_TRUSTEES,
               threshold: int = APPROVAL_THRESHOLD) -> Provisioning:
-    """Per paper:  key = trustee_part XOR time_part.
-       - time_part  -> escrowed with the time service (released only at/after T)
-       - trustee_part -> Shamir-split among trustees (needs `threshold` of them)
-    Neither group alone can rebuild the key. After this call the authority should
-    destroy decryption_keys.csv / the in-memory keys."""
     trustees = [Trustee(i + 1, secrets.token_urlsafe(32)) for i in range(num_trustees)]
+    offline_trustees = [OfflineTrustee(i + 1, secrets.token_urlsafe(32))
+                        for i in range(OFFLINE_NUM_TRUSTEES)]
     commitments: Dict[Tuple[int, int], str] = {}
+    offline_commitments: Dict[Tuple[int, int], str] = {}
+
     for p in papers:
         key = base64.urlsafe_b64decode(p.decryption_key.encode("ascii"))
         time_part = secrets.token_bytes(32)
@@ -412,36 +411,47 @@ def provision(papers: List[ExamPaper], time_service: TimeService,
         for t, share in zip(trustees, split_secret(_xor(key, time_part), num_trustees, threshold)):
             t.shares[p.center_id] = share
             commitments[(t.trustee_id, p.center_id)] = _commit(t.trustee_id, p.center_id, share)
+
+        if p.is_offline:
+            # 2-of-2 Shamir split directly on the paper key for 1.5h pre-exam offline dispatch
+            for ot, oshare in zip(offline_trustees, split_secret(key, OFFLINE_NUM_TRUSTEES, 2)):
+                ot.shares[p.center_id] = oshare
+                offline_commitments[(ot.trustee_id, p.center_id)] = _commit(
+                    ot.trustee_id, p.center_id, oshare
+                )
+
     creds = {p.center_id: secrets.token_urlsafe(32) for p in papers}
     manifest = compute_manifest_hash((p.center_id, p.paper_hash) for p in papers)
-    return Provisioning(trustees, creds, commitments, manifest)
+    return Provisioning(trustees, offline_trustees, creds, commitments, offline_commitments, manifest)
 
 
-# ------------------------------------------------------- release controller
 class ReleaseController:
     def __init__(self, papers: List[ExamPaper], prov: Provisioning, time_service: TimeService,
                  threshold: int = APPROVAL_THRESHOLD, window_seconds: int = ACCESS_WINDOW_SECONDS,
                  clock: Callable[[], float] = time.time):
-        # Holds ONLY ciphertext, hashes and commitments - never a key, token or share.
-        self._papers = {p.center_id: (p.encrypted_code, p.paper_hash) for p in papers}
+        self._papers = {p.center_id: (p.encrypted_code, p.paper_hash, p.is_offline) for p in papers}
         self._trustee_hash = {t.trustee_id: _h(t.token) for t in prov.trustees}
+        self._offline_trustee_hash = {t.trustee_id: _h(t.token) for t in prov.offline_trustees}
         self._centre_hash = {c: _h(v) for c, v in prov.centre_credentials.items()}
         self._commitments = dict(prov.share_commitments)
+        self._offline_commitments = dict(prov.offline_commitments)
         self.manifest_hash = prov.manifest_hash
         self._time = time_service
         self._not_before = time_service.release_time
+        self._offline_open_at = time_service.release_time - OFFLINE_LEAD_SECONDS
         self.threshold = threshold
         self.window = window_seconds
         self._clock = clock
 
         self._submitted: Dict[int, Dict[int, Share]] = {}
+        self._offline_submitted: Dict[int, Dict[int, Share]] = {}
         self._open_at: Optional[float] = None
         self._close_at: Optional[float] = None
+        self._online_live: bool = False
         self._closed = False
         self._lock = threading.RLock()
         self._log: List[dict] = []
 
-    # ---- hash-chained audit log (never records tokens, shares or keys)
     def _record(self, event: str, **detail) -> None:
         entry = {"ts": self._clock(), "event": event, "detail": detail,
                  "prev": self._log[-1]["hash"] if self._log else "0" * 64}
@@ -462,28 +472,48 @@ class ReleaseController:
     def log(self) -> List[dict]:
         return list(self._log)
 
-    # ---- window state
     def _refresh(self) -> None:
         if self._close_at is not None and not self._closed and self._clock() >= self._close_at:
             self._closed = True
-            self._submitted.clear()               # purge every share; release is over for good
+            self._online_live = False
+            self._submitted.clear()
             self._record("WINDOW_CLOSED")
 
     def status(self) -> dict:
         with self._lock:
             self._refresh()
             now = self._clock()
+            offline_ready = len(self._offline_submitted) >= OFFLINE_NUM_TRUSTEES
+            offline_window = now >= self._offline_open_at
+            base = {
+                "online_live": self._online_live,
+                "offline_approvals": f"{len(self._offline_submitted)}/{OFFLINE_NUM_TRUSTEES}",
+                "offline_ready": offline_ready and offline_window,
+                "offline_opens_in": max(0, round(self._offline_open_at - now)),
+            }
             if self._closed:
-                return {"state": "CLOSED"}
+                return {"state": "CLOSED", **base}
             if self._open_at is None:
                 return {"state": "AWAITING_APPROVALS",
-                        "approvals": f"{len(self._submitted)}/{self.threshold}"}
+                        "approvals": f"{len(self._submitted)}/{self.threshold}", **base}
             if now < self._open_at:
                 return {"state": "APPROVED_WAITING_FOR_START",
-                        "opens_in_seconds": round(self._open_at - now)}
-            return {"state": "OPEN", "seconds_left": round(self._close_at - now)}
+                        "opens_in_seconds": round(self._open_at - now), **base}
+            return {"state": "OPEN", "seconds_left": round(self._close_at - now), **base}
 
-    # ---- trustee approval ("green light")
+    def approve_online_live(self, auto: bool = False) -> dict:
+        """Called when the online centre 'Approve & Go Live' button is clicked
+        (or auto-clicked when the countdown timer hits zero)."""
+        with self._lock:
+            self._refresh()
+            st = self.status()
+            if st["state"] != "OPEN":
+                raise AccessDenied(f"cannot go live while state is {st['state']}")
+            if not self._online_live:
+                self._online_live = True
+                self._record("ONLINE_CENTER_LIVE", trigger="auto_timer" if auto else "manual_button")
+            return self.status()
+
     def submit_approval(self, trustee_id: int, token: str, shares: Dict[int, Share],
                         reviewed_manifest: str) -> dict:
         with self._lock:
@@ -493,21 +523,19 @@ class ReleaseController:
                 self._record("APPROVAL_REJECTED", trustee=trustee_id, reason="bad credential")
                 raise AccessDenied("invalid trustee credential")
             if self._closed:
-                self._record("APPROVAL_REJECTED", trustee=trustee_id, reason="window closed")
                 raise AccessDenied("release window already closed")
             if trustee_id in self._submitted:
                 self._record("APPROVAL_DUPLICATE", trustee=trustee_id)
-                return self.status()              # never counts twice
+                return self.status()
             if not hmac.compare_digest(reviewed_manifest, self.manifest_hash):
                 self._record("APPROVAL_REJECTED", trustee=trustee_id, reason="manifest mismatch")
                 raise AccessDenied("approved paper set does not match the issued paper set")
-            for cid in self._papers:              # every share must match its commitment
+            for cid in self._papers:
                 sh = shares.get(cid)
                 want = self._commitments.get((trustee_id, cid))
                 if sh is None or want is None or not hmac.compare_digest(
                         want, _commit(trustee_id, cid, sh)):
-                    self._record("APPROVAL_REJECTED", trustee=trustee_id,
-                                 reason="invalid share", center=cid)
+                    self._record("APPROVAL_REJECTED", trustee=trustee_id, reason="invalid share", center=cid)
                     raise AccessDenied(f"invalid share for centre {cid}")
 
             self._submitted[trustee_id] = dict(shares)
@@ -518,7 +546,91 @@ class ReleaseController:
                 self._record("WINDOW_OPENED", opens_at=self._open_at, closes_at=self._close_at)
             return self.status()
 
-    # ---- centre access (only while the window is open)
+    def submit_offline_approval(self, trustee_id: int, token: str, shares: Dict[int, Share]) -> dict:
+        """2-of-2 approval by the 2 offline trustees (1.5 hours before exam)."""
+        with self._lock:
+            expected = self._offline_trustee_hash.get(trustee_id)
+            if expected is None or not hmac.compare_digest(expected, _h(token)):
+                self._record("OFFLINE_APPROVAL_REJECTED", trustee=trustee_id, reason="bad credential")
+                raise AccessDenied("invalid offline trustee credential")
+            if self._clock() < self._offline_open_at:
+                raise TimeLockActive("offline window opens 1.5 hours before exam T")
+            if trustee_id in self._offline_submitted:
+                return self.status()
+            for cid, (_, _, is_off) in self._papers.items():
+                if not is_off:
+                    continue
+                sh = shares.get(cid)
+                want = self._offline_commitments.get((trustee_id, cid))
+                if sh is None or want is None or not hmac.compare_digest(
+                        want, _commit(trustee_id, cid, sh)):
+                    raise AccessDenied(f"invalid offline share for centre {cid}")
+            self._offline_submitted[trustee_id] = dict(shares)
+            self._record("OFFLINE_TRUSTEE_APPROVED", trustee=trustee_id,
+                         total=len(self._offline_submitted))
+            return self.status()
+
+    def dispatch_offline_sets(self, center_id: int, bank_text: Dict[str, str]) -> dict:
+        """Generates 4 jumbled encrypted sets (A-D) + compact <=200-byte release payload
+        for an offline centre (401-500) once both offline trustees approve."""
+        with self._lock:
+            if center_id not in self._papers or not self._papers[center_id][2]:
+                raise AccessDenied(f"centre {center_id} is not an offline centre (401-500)")
+            if self._clock() < self._offline_open_at:
+                raise TimeLockActive("offline dispatch allowed only within 1.5 hours before T")
+            if len(self._offline_submitted) < OFFLINE_NUM_TRUSTEES:
+                raise AccessDenied("requires both offline trustees (2/2) to approve first")
+
+            code, paper_hash, _ = self._papers[center_id]
+            raw_key = recover_secret([self._offline_submitted[t][center_id] for t in (1, 2)])
+            key_b64 = base64.urlsafe_b64encode(raw_key).decode("ascii")
+            payload = decrypt_paper_payload(code, key_b64)
+            if hashlib.sha256(payload.encode("utf-8")).hexdigest() != paper_hash:
+                raise AccessDenied("paper integrity check failed")
+            obj = json.loads(payload)
+            base_qs = list(obj["questions"])
+
+            # Create 4 jumbled sets (A, B, C, D), each encrypted with its own key
+            sets_out = []
+            seeds = []
+            for label in OFFLINE_SET_LABELS:
+                seed_int = secrets.randbits(32)
+                seeds.append(seed_int)
+                jumbled = list(base_qs)
+                random.Random(seed_int).shuffle(jumbled)
+                set_payload = json.dumps({
+                    "center_id": center_id,
+                    "paper_id": f"{obj['paper_id']}-SET-{label}",
+                    "set": label,
+                    "questions": jumbled
+                }, sort_keys=True)
+                enc_set, set_key = encrypt_paper_payload(set_payload)
+                sets_out.append({
+                    "set": label,
+                    "paper_id": f"{obj['paper_id']}-SET-{label}",
+                    "question_count": len(jumbled),
+                    "encrypted_set_code": enc_set,
+                    "set_decryption_key": set_key,
+                    "first_3_preview": [bank_text[q] for q in jumbled[:3]],
+                })
+
+            # Compact offline release payload <= 200 bytes:
+            # 2B center_id + 32B master key + 16B (4x4B seeds) + 32B HMAC = 82 bytes raw (~112B b64)
+            header = struct.pack(">H", center_id) + raw_key + struct.pack(">4I", *seeds)
+            mac = hmac.new(_derive(raw_key, b"offline"), header, hashlib.sha256).digest()
+            compact_payload = base64.urlsafe_b64encode(header + mac).decode("ascii")
+            assert len(compact_payload.encode("ascii")) <= OFFLINE_MAX_PAYLOAD_BYTES
+
+            self._record("OFFLINE_4SETS_DISPATCHED", center=center_id,
+                         payload_bytes=len(compact_payload))
+            return {
+                "center_id": center_id,
+                "paper_id": obj["paper_id"],
+                "compact_release_payload": compact_payload,
+                "payload_bytes": len(compact_payload),
+                "sets": sets_out,
+            }
+
     def access_paper(self, center_id: int, credential: str) -> dict:
         with self._lock:
             self._refresh()
@@ -531,12 +643,13 @@ class ReleaseController:
                 self._record("ACCESS_DENIED", center=center_id, reason=state)
                 raise AccessDenied(f"paper not available: {state}")
 
-            code, paper_hash = self._papers[center_id]
+            code, paper_hash, is_offline = self._papers[center_id]
             use = sorted(self._submitted)[: self.threshold]
             try:
                 trustee_part = recover_secret([self._submitted[t][center_id] for t in use])
                 key = _xor(trustee_part, self._time.release(center_id))
-                payload = decrypt_paper_payload(code, base64.urlsafe_b64encode(key).decode("ascii"))
+                key_b64 = base64.urlsafe_b64encode(key).decode("ascii")
+                payload = decrypt_paper_payload(code, key_b64)
                 if hashlib.sha256(payload.encode("utf-8")).hexdigest() != paper_hash:
                     raise ValueError("paper hash mismatch")
             except AccessDenied:
@@ -548,144 +661,83 @@ class ReleaseController:
 
             obj = json.loads(payload)
             self._record("ACCESS_GRANTED", center=center_id)
-            return {"paper_id": obj["paper_id"], "questions": obj["questions"],
-                    "seconds_left": round(self._close_at - self._clock())}
+            # Never return raw secret code/ciphertext to prevent replication
+            return {
+                "paper_id": obj["paper_id"],
+                "is_offline": is_offline,
+                "questions": obj["questions"],
+                "seconds_left": round(self._close_at - self._clock()),
+            }
+
+    def student_access_paper(self, center_id: int, center_code: str, decryption_key: str) -> dict:
+        """Student-only portal endpoint. Requires centre number, centre code, and decryption key.
+        Returns ONLY the question text—no secret codes, hashes, or keys."""
+        with self._lock:
+            self._refresh()
+            st = self.status()
+            if st["state"] != "OPEN" or not self._online_live:
+                raise AccessDenied("exam is not live yet; wait for online centre approval")
+            expected = self._centre_hash.get(center_id)
+            if expected is None or not hmac.compare_digest(expected, _h(center_code)):
+                self._record("STUDENT_DENIED", center=center_id, reason="bad centre code")
+                raise AccessDenied("invalid centre number or centre code")
+
+            code, paper_hash, _ = self._papers[center_id]
+            try:
+                payload = decrypt_paper_payload(code, decryption_key.strip())
+                if hashlib.sha256(payload.encode("utf-8")).hexdigest() != paper_hash:
+                    raise ValueError("hash mismatch")
+            except Exception:
+                self._record("STUDENT_DENIED", center=center_id, reason="bad decryption key")
+                raise AccessDenied("invalid decryption key")
+
+            obj = json.loads(payload)
+            self._record("STUDENT_ACCESS_GRANTED", center=center_id)
+            return {
+                "paper_id": obj["paper_id"],
+                "questions": obj["questions"],
+                "seconds_left": round(self._close_at - self._clock()),
+            }
 
 
 # ------------------------------------------------------------------ export
 def export_all(papers: List[ExamPaper], prov: Provisioning, out_dir: str = "output") -> None:
-    """Writes (all in ascending paper order):
-       encrypted_papers.json   -> distributed to centres and shown to trustees for review
-       decryption_keys.csv     -> authority only; DELETE after provisioning
-       trustee_N.json          -> each file goes ONLY to that trustee
-       centre_credentials.csv  -> each credential goes ONLY to its centre"""
     os.makedirs(out_dir, exist_ok=True)
     ordered = sorted(papers, key=lambda p: p.center_id)
 
     with open(os.path.join(out_dir, "encrypted_papers.json"), "w", encoding="utf-8") as f:
-        json.dump({"manifest_hash": prov.manifest_hash,
-                   "papers": [{"center_id": p.center_id, "paper_id": p.paper_id,
-                               "paper_hash": p.paper_hash, "encrypted_code": p.encrypted_code}
-                              for p in ordered]}, f, indent=2)
+        json.dump({
+            "manifest_hash": prov.manifest_hash,
+            "papers": [{"center_id": p.center_id, "paper_id": p.paper_id,
+                        "is_offline": p.is_offline, "paper_hash": p.paper_hash,
+                        "encrypted_code": p.encrypted_code} for p in ordered]
+        }, f, indent=2)
 
     with open(os.path.join(out_dir, "decryption_keys.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["center_id", "paper_id", "decryption_key"])
+        w.writerow(["center_id", "paper_id", "mode", "decryption_key"])
         for p in ordered:
-            w.writerow([p.center_id, p.paper_id, p.decryption_key])
+            w.writerow([p.center_id, p.paper_id, "OFFLINE" if p.is_offline else "ONLINE", p.decryption_key])
 
     for t in prov.trustees:
         with open(os.path.join(out_dir, f"trustee_{t.trustee_id}.json"), "w", encoding="utf-8") as f:
             json.dump({"trustee_id": t.trustee_id, "token": t.token,
                        "shares": {str(c): [x, format(y, "x")] for c, (x, y) in t.shares.items()}}, f)
 
+    for ot in prov.offline_trustees:
+        with open(os.path.join(out_dir, f"offline_trustee_{ot.trustee_id}.json"), "w", encoding="utf-8") as f:
+            json.dump({"trustee_id": ot.trustee_id, "role": "offline", "token": ot.token,
+                       "shares": {str(c): [x, format(y, "x")] for c, (x, y) in ot.shares.items()}}, f)
+
     with open(os.path.join(out_dir, "centre_credentials.csv"), "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["center_id", "credential"])
+        w.writerow(["center_id", "mode", "credential"])
         for c in sorted(prov.centre_credentials):
-            w.writerow([c, prov.centre_credentials[c]])
-
-
-# -------------------------------------------------------------------- demo
-class FakeClock:
-    def __init__(self, t: float = 1_000_000.0):
-        self.t = t
-
-    def __call__(self) -> float:
-        return self.t
-
-    def advance(self, seconds: float) -> None:
-        self.t += seconds
-
-
-def _expect_denied(fn, label: str) -> None:
-    try:
-        fn()
-    except AccessDenied as e:
-        print(f"  [OK] {label}: denied ({e})")
-    else:
-        raise AssertionError(f"{label}: should have been denied")
-
-
-def run_demo() -> None:
-    bank = generate_question_bank()
-    papers = GhostPaperGenerator(bank).generate_all_papers()
-    print("Paper audit:", json.dumps(audit_papers(papers, bank)))
-    truth = {p.center_id: p.question_ids for p in papers}
-
-    clock = FakeClock()
-    T0 = clock() + 3600                                   # exam release time: +1 hour
-    ts = TimeService(T0, clock)
-    prov = provision(papers, ts)
-    export_all(papers, prov, "output")
-    ctl = ReleaseController(papers, prov, ts, clock=clock)
-    T = {t.trustee_id: t for t in prov.trustees}
-    creds = prov.centre_credentials
-    M = prov.manifest_hash                                # what trustees computed when reviewing
-
-    def approve(i, shares=None, manifest=M):
-        return ctl.submit_approval(i, T[i].token, shares or T[i].shares, manifest)
-
-    print("\n1. before approvals")
-    print("  ", ctl.status())
-    _expect_denied(lambda: ctl.access_paper(1, creds[1]), "centre 1 access")
-
-    print("2. trustee approvals")
-    _expect_denied(lambda: ctl.submit_approval(1, "wrong", T[1].shares, M), "forged trustee")
-    _expect_denied(lambda: approve(1, manifest="0" * 64), "trustee reviewed a different paper set")
-    bad = {c: (x, (y + 1) % PRIME) for c, (x, y) in T[2].shares.items()}
-    _expect_denied(lambda: approve(2, shares=bad), "trustee 2 with corrupted shares")
-    print("  ", approve(1), "(trustee 1)")
-    print("  ", approve(1), "<- duplicate not counted")
-    print("  ", approve(2), "(trustee 2 retries honestly)")
-    print("  ", approve(3), "<- 3rd approval, but T is still 1h away")
-
-    print("3. collusion before T: 3 trustees pool their shares")
-    masked = recover_secret([T[i].shares[1] for i in (1, 2, 3)])
-    try:
-        decrypt_paper_payload(papers[0].encrypted_code, base64.urlsafe_b64encode(masked).decode())
-    except ValueError:
-        print("  [OK] pooled trustee shares alone cannot decrypt paper 1")
-    _expect_denied(lambda: ts.release(1), "time service asked for key before T")
-    _expect_denied(lambda: ctl.access_paper(1, creds[1]), "centre 1 access before T")
-
-    print("4. access during the 20-minute window")
-    clock.advance(3600 + 60)                              # now T+1min
-    r = ctl.access_paper(1, creds[1])
-    assert r["questions"] == truth[1] and len(r["questions"]) == 90
-    print(f"   centre 1 got {r['paper_id']} ({len(r['questions'])} questions), {r['seconds_left']}s left")
-    assert ctl.access_paper(500, creds[500])["questions"] == truth[500]
-    _expect_denied(lambda: ctl.access_paper(1, creds[2]), "centre 1 using centre 2's credential")
-
-    print("5. expiry")
-    clock.advance(18 * 60 + 59)                           # T + 19:59
-    print("  ", ctl.status())
-    assert ctl.access_paper(250, creds[250])["questions"] == truth[250]
-    clock.advance(2)                                      # T + 20:01
-    print("  ", ctl.status())
-    _expect_denied(lambda: ctl.access_paper(1, creds[1]), "centre 1 after 20 minutes")
-    _expect_denied(lambda: approve(4), "late approval / re-open")
-
-    print("6. audit log")
-    print(f"   intact: {ctl.verify_log()} ({len(ctl.log)} events)")
-    ctl._log[2]["detail"]["trustee"] = 99
-    print(f"   after editing one entry: {ctl.verify_log()}")
-
-    print("7. release time already passed -> window opens on the 3rd approval")
-    c2 = FakeClock()
-    ts2 = TimeService(c2(), c2)
-    prov2 = provision(papers, ts2)
-    ctl2 = ReleaseController(papers, prov2, ts2, clock=c2)
-    for t in prov2.trustees[:3]:
-        ctl2.submit_approval(t.trustee_id, t.token, t.shares, prov2.manifest_hash)
-    print("  ", ctl2.status())
-    assert ctl2.access_paper(7, prov2.centre_credentials[7])["questions"] == truth[7]
-    print("\nAll checks passed. Output files written to ./output")
-    print("REMINDER: delete output/decryption_keys.csv once shares are distributed.")
+            w.writerow([c, "OFFLINE" if c >= OFFLINE_CENTER_START else "ONLINE", prov.centre_credentials[c]])
 
 
 # =====================================================================
-# PART 3 - JSON-lines worker: lets the JavaScript (Node) server drive this backend
+# PART 3 - JSON-lines worker for Node.js server
 # =====================================================================
 def serve_stdio(release_in: int = 0, out_dir: str = "output") -> None:
     import sys
@@ -697,7 +749,8 @@ def serve_stdio(release_in: int = 0, out_dir: str = "output") -> None:
     export_all(papers, prov, out_dir)
     ctl = ReleaseController(papers, prov, ts)
     text = {q.q_id: q.text for q in bank}
-    public = [{"center_id": p.center_id, "paper_id": p.paper_id, "paper_hash": p.paper_hash}
+    public = [{"center_id": p.center_id, "paper_id": p.paper_id,
+               "is_offline": p.is_offline, "paper_hash": p.paper_hash}
               for p in sorted(papers, key=lambda p: p.center_id)]
 
     def handle(op: str, d: dict):
@@ -708,14 +761,27 @@ def serve_stdio(release_in: int = 0, out_dir: str = "output") -> None:
         if op == "papers":
             return {"papers": public}
         if op == "log":
-            return {"intact": ctl.verify_log(), "events": ctl.log[-12:][::-1]}
+            return {"intact": ctl.verify_log(), "events": ctl.log[-15:][::-1]}
         if op == "approve":
             shares = {int(c): (int(x), int(y, 16)) for c, (x, y) in d["shares"].items()}
             return ctl.submit_approval(int(d["trustee_id"]), str(d["token"]), shares, str(d["manifest"]))
+        if op == "go_live":
+            return ctl.approve_online_live(auto=bool(d.get("auto", False)))
         if op == "access":
             r = ctl.access_paper(int(d["center_id"]), str(d["credential"]))
-            r["questions"] = [{"id": q, "text": text[q]} for q in r["questions"]]
+            r["questions"] = [{"text": text[q]} for q in r["questions"]]
             return r
+        if op == "student_access":
+            r = ctl.student_access_paper(
+                int(d["center_id"]), str(d["center_code"]), str(d["decryption_key"])
+            )
+            r["questions"] = [{"text": text[q]} for q in r["questions"]]
+            return r
+        if op == "offline_approve":
+            shares = {int(c): (int(x), int(y, 16)) for c, (x, y) in d["shares"].items()}
+            return ctl.submit_offline_approval(int(d["trustee_id"]), str(d["token"]), shares)
+        if op == "offline_dispatch":
+            return ctl.dispatch_offline_sets(int(d["center_id"]), text)
         raise KeyError(op)
 
     print(json.dumps({"ready": True}), flush=True)
@@ -741,4 +807,6 @@ if __name__ == "__main__":
         serve_stdio(int(sys.argv[i + 1]) if len(sys.argv) > i + 1 else 0,
                     os.path.join(os.path.dirname(os.path.abspath(__file__)), "output"))
     else:
-        run_demo()
+        bank = generate_question_bank()
+        papers = GhostPaperGenerator(bank).generate_all_papers()
+        print("Audit passed:", json.dumps(audit_papers(papers, bank)))

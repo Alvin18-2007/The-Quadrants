@@ -1,10 +1,8 @@
 // Ghost Paper - Node.js server (no npm install needed).
-// Serves index.html, exposes /api/* and starts the Python backend (ghost_paper_system.py) itself.
-//
 //   node server.js          -> release time T = now
-//   node server.js 600      -> release time T = 10 minutes from now
-//   Open http://127.0.0.1:8000
-//server in js
+//   node server.js 60       -> release time T = 60 seconds from now
+//   Control Portal: http://127.0.0.1:8000
+//   Student Portal: http://127.0.0.1:8000/student
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
@@ -16,17 +14,17 @@ const releaseIn = process.argv[2] || "0";
 const python =
   process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 
-// ---- start the Python backend as a child process and talk to it over stdin/stdout
-console.log("Starting backend and generating 500 papers...");
+console.log(
+  "Starting backend and generating 500 papers (400 online, 100 offline)...",
+);
 const backend = spawn(
   python,
   [path.join(__dirname, "ghost_paper_system.py"), "--worker", releaseIn],
   { stdio: ["pipe", "pipe", "inherit"] },
 );
+
 backend.on("error", () => {
-  console.error(
-    "Could not start Python. Set PYTHON=<path to python> and retry.",
-  );
+  console.error("Could not start Python. Set PYTHON=<path> and retry.");
   process.exit(1);
 });
 backend.on("exit", () => {
@@ -49,9 +47,9 @@ readline.createInterface({ input: backend.stdout }).on("line", (line) => {
   }
   if (msg.ready) {
     markReady();
-    console.log(
-      `Ready: http://127.0.0.1:${PORT}  (trustee files + centre credentials are in ./output)`,
-    );
+    console.log(`Control Portal : http://127.0.0.1:${PORT}`);
+    console.log(`Student Portal : http://127.0.0.1:${PORT}/student`);
+    console.log(`Files written  : ./output`);
     return;
   }
   const done = pending.get(msg.id);
@@ -70,7 +68,6 @@ async function call(op, data) {
   });
 }
 
-// ---- HTTP
 function send(res, code, body, type = "application/json") {
   res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store" });
   res.end(
@@ -101,7 +98,15 @@ const GET = {
   "/api/papers": "papers",
   "/api/log": "log",
 };
-const POST = { "/api/approve": "approve", "/api/access": "access" };
+
+const POST = {
+  "/api/approve": "approve",
+  "/api/go-live": "go_live",
+  "/api/access": "access",
+  "/api/student/access": "student_access",
+  "/api/offline/approve": "offline_approve",
+  "/api/offline/dispatch": "offline_dispatch",
+};
 
 http
   .createServer(async (req, res) => {
@@ -114,6 +119,17 @@ http
           res,
           200,
           fs.readFileSync(path.join(__dirname, "index.html")),
+          "text/html; charset=utf-8",
+        );
+      }
+      if (
+        req.method === "GET" &&
+        (req.url === "/student" || req.url === "/student.html")
+      ) {
+        return send(
+          res,
+          200,
+          fs.readFileSync(path.join(__dirname, "student.html")),
           "text/html; charset=utf-8",
         );
       }

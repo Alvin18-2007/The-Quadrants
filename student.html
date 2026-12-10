@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ghost Paper — Student Exam Portal</title>
+    <style>
+      :root {
+        --ink: #14213d;
+        --muted: #5b6678;
+        --paper: #f4f6f9;
+        --line: #d5dbe4;
+        --green: #1c7c54;
+        --red: #b8322a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          15px/1.5 "Segoe UI",
+          system-ui,
+          sans-serif;
+        /* Anti-copy protection */
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      /* Block printing of the question paper */
+      @media print {
+        body {
+          display: none !important;
+        }
+      }
+      header {
+        background: var(--ink);
+        color: #fff;
+        padding: 16px 28px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      h1 {
+        font:
+          700 24px Georgia,
+          serif;
+        margin: 0;
+      }
+      main {
+        max-width: 900px;
+        margin: 24px auto;
+        padding: 0 16px;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 24px;
+        margin-bottom: 20px;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin: 12px 0 4px;
+      }
+      input {
+        width: 100%;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font: inherit;
+      }
+      button {
+        margin-top: 16px;
+        background: var(--green);
+        color: #fff;
+        border: 0;
+        border-radius: 6px;
+        padding: 11px 18px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .msg {
+        margin-top: 12px;
+        font-weight: 600;
+      }
+      .ok {
+        color: var(--green);
+      }
+      .err {
+        color: var(--red);
+      }
+      #paper-box {
+        display: none;
+        position: relative;
+      }
+      #qs {
+        padding-left: 24px;
+      }
+      #qs li {
+        padding: 6px 0;
+        border-bottom: 1px solid #edf0f5;
+      }
+      .watermark {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 48px;
+        font-weight: 700;
+        color: rgba(20, 33, 61, 0.05);
+        transform: rotate(-25deg);
+        z-index: 999;
+      }
+    </style>
+  </head>
+  <body oncontextmenu="return false;">
+    <header>
+      <div>
+        <h1>Ghost Paper — Student Portal</h1>
+        <small
+          >Protected Examination View (No Copy / No Print / No Secret
+          Codes)</small
+        >
+      </div>
+      <div
+        id="timer"
+        style="
+          font:
+            700 22px Georgia,
+            serif;
+        "
+      ></div>
+    </header>
+
+    <main>
+      <div class="card" id="login-box">
+        <h2 style="margin-top: 0">Enter Examination Credentials</h2>
+        <p style="color: var(--muted)">
+          Enter your Centre Number, Centre Code, and Decryption Key provided by
+          your invigilator.
+        </p>
+        <label for="cid">Centre Number (1–500)</label>
+        <input id="cid" type="number" min="1" max="500" placeholder="e.g. 1" />
+        <label for="ccode">Centre Code</label>
+        <input
+          id="ccode"
+          type="password"
+          autocomplete="off"
+          placeholder="Enter centre code"
+        />
+        <label for="dkey">Decryption Key</label>
+        <input
+          id="dkey"
+          type="password"
+          autocomplete="off"
+          placeholder="Enter decryption key"
+        />
+        <button id="unlock">Unlock Question Paper</button>
+        <div id="msg" class="msg"></div>
+      </div>
+
+      <div class="card" id="paper-box">
+        <h2 id="ptitle" style="margin-top: 0"></h2>
+        <ol id="qs"></ol>
+      </div>
+    </main>
+
+    <div class="watermark" id="wm"></div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+
+      // Block common copy / print / save / inspect shortcuts
+      document.addEventListener("keydown", (e) => {
+        if (
+          (e.ctrlKey || e.metaKey) &&
+          ["c", "p", "s", "u", "a"].includes(e.key.toLowerCase())
+        ) {
+          e.preventDefault();
+        }
+      });
+
+      $("unlock").onclick = async () => {
+        const msg = $("msg");
+        msg.textContent = "";
+        try {
+          const cid = Number($("cid").value);
+          const r = await fetch("/api/student/access", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              center_id: cid,
+              center_code: $("ccode").value.trim(),
+              decryption_key: $("dkey").value.trim(),
+            }),
+          });
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error || "Access denied");
+
+          // Clear sensitive inputs immediately so keys cannot be copied from the DOM
+          $("ccode").value = "";
+          $("dkey").value = "";
+          $("login-box").style.display = "none";
+          $("paper-box").style.display = "block";
+          $("ptitle").textContent =
+            "Question Paper (" + d.questions.length + " Questions)";
+          $("wm").textContent = "CENTRE " + cid + " — CONFIDENTIAL";
+          $("qs").innerHTML = d.questions
+            .map((q) => "<li>" + q.text + "</li>")
+            .join("");
+
+          let left = d.seconds_left;
+          const tick = setInterval(() => {
+            left--;
+            if (left <= 0) {
+              clearInterval(tick);
+              $("qs").innerHTML = "";
+              $("ptitle").textContent = "Examination Window Closed";
+              $("timer").textContent = "00:00";
+              return;
+            }
+            const m = String(Math.floor(left / 60)).padStart(2, "0");
+            const s = String(left % 60).padStart(2, "0");
+            $("timer").textContent = m + ":" + s;
+          }, 1000);
+        } catch (e) {
+          msg.textContent = e.message;
+          msg.className = "msg err";
+        }
+      };
+    </script>
+  </body>
+</html>
