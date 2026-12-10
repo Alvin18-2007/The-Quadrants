@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 """Ghost Paper - paper generation backend (fixed spec: slide 7 of problem statement).
 
 Fixed conditions enforced here:
@@ -313,3 +314,5 @@ if __name__ == "__main__":
     print(json.dumps(audit_papers(papers, bank), indent=2))
     pp, kp = export_papers_and_keys(papers, "output")
     print("Wrote", pp, "and", kp)
+=======
+>>>>>>> 07ebb80f01e1200767631e08fe7837f6fccfcd35
