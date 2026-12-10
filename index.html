@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ghost Paper</title>
+    <style>
+      :root {
+        --ink: #14213d;
+        --muted: #5b6678;
+        --paper: #eef1f5;
+        --line: #d5dbe4;
+        --red: #b8322a;
+        --green: #1c7c54;
+        --blue: #2a5db0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          15px/1.45 "Segoe UI",
+          system-ui,
+          sans-serif;
+        --state: var(--ink);
+      }
+      body[data-s="wait"] {
+        --state: #8a5a00;
+      }
+      body[data-s="soon"] {
+        --state: var(--blue);
+      }
+      body[data-s="open"] {
+        --state: var(--green);
+      }
+      body[data-s="closed"] {
+        --state: var(--red);
+      }
+      body[data-s="off"] {
+        --state: #5b6678;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 14px 24px;
+        background: var(--state);
+        color: #fff;
+        transition: background 0.4s;
+      }
+      h1 {
+        font:
+          700 28px Georgia,
+          serif;
+        margin: 0;
+      }
+      header small {
+        display: block;
+        opacity: 0.8;
+        font-size: 13px;
+      }
+      #state {
+        text-align: right;
+      }
+      #label {
+        font-size: 15px;
+      }
+      #timer {
+        font:
+          700 36px/1.1 Georgia,
+          serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        display: grid;
+        grid-template-columns: 1fr 1.5fr 1fr;
+        gap: 16px;
+        padding: 16px 24px;
+        min-height: 0;
+      }
+      section {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: auto;
+      }
+      h2 {
+        font:
+          700 18px Georgia,
+          serif;
+        margin: 0 0 6px;
+      }
+      p {
+        margin: 0 0 12px;
+        color: var(--muted);
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin: 10px 0 4px;
+      }
+      input {
+        width: 100%;
+        padding: 9px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font: inherit;
+      }
+      button {
+        margin-top: 12px;
+        background: var(--ink);
+        color: #fff;
+        border: 0;
+        border-radius: 6px;
+        padding: 10px 14px;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 3px solid var(--blue);
+        outline-offset: 2px;
+      }
+      .msg {
+        min-height: 1.4em;
+        margin-top: 10px;
+        font-weight: 600;
+      }
+      .ok {
+        color: var(--green);
+      }
+      .err {
+        color: var(--red);
+      }
+      dl {
+        margin: 0 0 12px;
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 4px 12px;
+      }
+      dt {
+        color: var(--muted);
+      }
+      dd {
+        margin: 0;
+        font-weight: 600;
+        text-align: right;
+      }
+      code,
+      #log,
+      ol {
+        font:
+          12px/1.6 Consolas,
+          "Courier New",
+          monospace;
+      }
+      #qs {
+        columns: 2;
+        margin: 0;
+        padding-left: 26px;
+      }
+      #qs li {
+        break-inside: avoid;
+      }
+      #log {
+        white-space: pre;
+        overflow: auto;
+        flex: 1;
+        margin: 6px 0 0;
+        background: var(--paper);
+        padding: 8px;
+        border-radius: 6px;
+      }
+      #ptitle {
+        font-weight: 700;
+        margin: 14px 0 6px;
+      }
+      #result {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+      }
+      @media (max-width: 900px) {
+        body {
+          height: auto;
+        }
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body data-s="off">
+    <header>
+      <div>
+        <h1>Ghost Paper</h1>
+        <small>Secure exam paper release</small>
+      </div>
+      <div id="state">
+        <div id="label">Connecting to backend...</div>
+        <div id="timer"></div>
+      </div>
+    </header>
+    <main>
+      <section>
+        <h2>Trustee approval</h2>
+        <p>
+          Choose your trustee file. This page checks the issued paper set and
+          then sends your approval.
+        </p>
+        <label for="tfile">Trustee file (trustee_N.json)</label>
+        <input id="tfile" type="file" accept=".json" />
+        <button id="approve">Approve release</button>
+        <div id="tmsg" class="msg"></div>
+      </section>
+
+      <section>
+        <h2>Centre access</h2>
+        <p>
+          Enter your centre number and credential. Your paper opens only while
+          the release is open.
+        </p>
+        <label for="cid">Centre number (1 to 500)</label>
+        <input id="cid" type="number" min="1" max="500" />
+        <label for="cred">Centre credential</label>
+        <input id="cred" type="password" autocomplete="off" />
+        <button id="open">Open my paper</button>
+        <div id="cmsg" class="msg"></div>
+        <div id="result">
+          <div id="ptitle"></div>
+          <ol id="qs"></ol>
+        </div>
+      </section>
+
+      <section>
+        <h2>Release details</h2>
+        <dl>
+          <dt>Papers issued</dt>
+          <dd id="papers">-</dd>
+          <dt>Approvals needed</dt>
+          <dd id="need">-</dd>
+          <dt>Release time</dt>
+          <dd id="when">-</dd>
+          <dt>Access window</dt>
+          <dd id="win">-</dd>
+        </dl>
+        <p>Paper set fingerprint<br /><code id="fp">-</code></p>
+        <h2>
+          Audit log
+          <span
+            id="intact"
+            class="ok"
+            style="
+              font:
+                600 13px &quot;Segoe UI&quot;,
+                sans-serif;
+            "
+          ></span>
+        </h2>
+        <pre id="log"></pre>
+      </section>
+    </main>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+
+      async function api(path, body) {
+        const r = await fetch(
+          path,
+          body
+            ? {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(body),
+              }
+            : undefined,
+        );
+        let d = {};
+        try {
+          d = await r.json();
+        } catch (e) {}
+        if (!r.ok)
+          throw new Error(d.error || "Request failed (" + r.status + ")");
+        return d;
+      }
+      const mmss = (s) => {
+        s = Math.max(0, s);
+        return (
+          String(Math.floor(s / 60)).padStart(2, "0") +
+          ":" +
+          String(s % 60).padStart(2, "0")
+        );
+      };
+      const say = (id, text, ok) => {
+        const e = $(id);
+        e.textContent = text;
+        e.className = "msg " + (ok ? "ok" : "err");
+      };
+      const setState = (label, key) => {
+        $("label").textContent = label;
+        document.body.dataset.s = key;
+      };
+
+      // Same rule as the backend: sha256 of "center_id:paper_hash\n" lines in centre order.
+      async function paperSetFingerprint() {
+        const { papers } = await api("/api/papers");
+        const text = papers
+          .sort((a, b) => a.center_id - b.center_id)
+          .map((p) => p.center_id + ":" + p.paper_hash + "\n")
+          .join("");
+        const buf = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(text),
+        );
+        return Array.from(new Uint8Array(buf))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+      }
+
+      let deadline = 0;
+      setInterval(() => {
+        if (!deadline) {
+          $("timer").textContent = "";
+          return;
+        }
+        const left = Math.round((deadline - Date.now()) / 1000);
+        $("timer").textContent = mmss(left);
+        if (left <= 0) {
+          deadline = 0;
+          refresh();
+        }
+      }, 1000);
+
+      async function refresh() {
+        try {
+          const s = await api("/api/status"),
+            st = s.status;
+          $("papers").textContent = s.papers;
+          $("need").textContent = s.threshold + " trustees";
+          $("when").textContent = new Date(
+            s.release_time * 1000,
+          ).toLocaleTimeString();
+          $("win").textContent = s.window_minutes + " minutes";
+          $("fp").textContent = s.manifest_hash.slice(0, 32) + "...";
+          deadline = 0;
+          if (st.state === "AWAITING_APPROVALS")
+            setState("Waiting for trustees: " + st.approvals, "wait");
+          else if (st.state === "APPROVED_WAITING_FOR_START") {
+            setState("Approved. Opens in", "soon");
+            deadline = Date.now() + st.opens_in_seconds * 1000;
+          } else if (st.state === "OPEN") {
+            setState("Release open. Time left", "open");
+            deadline = Date.now() + st.seconds_left * 1000;
+          } else {
+            setState("Release closed", "closed");
+            $("qs").innerHTML = "";
+            $("ptitle").textContent = "";
+          }
+          const l = await api("/api/log");
+          $("intact").textContent = l.intact ? "(intact)" : "(tampered)";
+          $("intact").className = l.intact ? "ok" : "err";
+          $("log").textContent = l.events
+            .map(
+              (e) =>
+                new Date(e.ts * 1000).toLocaleTimeString() +
+                "  " +
+                e.event +
+                " " +
+                Object.entries(e.detail)
+                  .map(([k, v]) => k + "=" + v)
+                  .join(" "),
+            )
+            .join("\n");
+        } catch (e) {
+          deadline = 0;
+          setState("Backend offline. Start server.py", "off");
+        }
+      }
+
+      $("approve").onclick = async () => {
+        const f = $("tfile").files[0];
+        if (!f) return say("tmsg", "Choose your trustee file first.", false);
+        try {
+          const t = JSON.parse(await f.text());
+          const manifest = await paperSetFingerprint();
+          const res = await api("/api/approve", {
+            trustee_id: t.trustee_id,
+            token: t.token,
+            shares: t.shares,
+            manifest,
+          });
+          say(
+            "tmsg",
+            "Trustee " +
+              t.trustee_id +
+              " approved. Status: " +
+              (res.approvals || res.state),
+            true,
+          );
+        } catch (e) {
+          say(
+            "tmsg",
+            e.message === "invalid request"
+              ? "That is not a valid trustee file."
+              : e.message,
+            false,
+          );
+        }
+        refresh();
+      };
+
+      $("open").onclick = async () => {
+        $("qs").innerHTML = "";
+        $("ptitle").textContent = "";
+        try {
+          const r = await api("/api/access", {
+            center_id: Number($("cid").value),
+            credential: $("cred").value.trim(),
+          });
+          say("cmsg", "Paper unlocked.", true);
+          $("ptitle").textContent =
+            r.paper_id + ": " + r.questions.length + " questions";
+          $("qs").innerHTML = r.questions
+            .map((q) => "<li>" + q.text + "</li>")
+            .join("");
+        } catch (e) {
+          say(
+            "cmsg",
+            e.message === "invalid request"
+              ? "Enter a centre number and credential."
+              : e.message,
+            false,
+          );
+        }
+        refresh();
+      };
+
+      refresh();
+      setInterval(refresh, 3000);
+    </script>
+  </body>
+</html>
