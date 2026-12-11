@@ -14,40 +14,21 @@
         --green: #1c7c54;
         --blue: #2a5db0;
       }
-      * {
-        box-sizing: border-box;
-      }
-      html,
-      body {
-        height: 100%;
-        margin: 0;
-      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
       body {
         display: grid;
         grid-template-rows: auto 1fr;
         background: var(--paper);
         color: var(--ink);
-        font:
-          15px/1.45 "Segoe UI",
-          system-ui,
-          sans-serif;
+        font: 15px/1.45 "Segoe UI", system-ui, sans-serif;
         --state: var(--ink);
       }
-      body[data-s="wait"] {
-        --state: #8a5a00;
-      }
-      body[data-s="soon"] {
-        --state: var(--blue);
-      }
-      body[data-s="open"] {
-        --state: var(--green);
-      }
-      body[data-s="closed"] {
-        --state: var(--red);
-      }
-      body[data-s="off"] {
-        --state: #5b6678;
-      }
+      body[data-s="wait"] { --state: #8a5a00; }
+      body[data-s="soon"] { --state: var(--blue); }
+      body[data-s="open"] { --state: var(--green); }
+      body[data-s="closed"] { --state: var(--red); }
+      body[data-s="off"] { --state: #5b6678; }
       header {
         display: flex;
         justify-content: space-between;
@@ -57,34 +38,12 @@
         color: #fff;
         transition: background 0.4s;
       }
-      h1 {
-        font:
-          700 28px Georgia,
-          serif;
-        margin: 0;
-      }
-      header small {
-        display: block;
-        opacity: 0.85;
-        font-size: 13px;
-      }
-      header a {
-        color: #fff;
-        font-weight: 600;
-        margin-left: 16px;
-      }
-      #state {
-        text-align: right;
-      }
-      #label {
-        font-size: 15px;
-      }
-      #timer {
-        font:
-          700 36px/1.1 Georgia,
-          serif;
-        font-variant-numeric: tabular-nums;
-      }
+      h1 { font: 700 28px Georgia, serif; margin: 0; }
+      header small { display: block; opacity: 0.85; font-size: 13px; }
+      header a { color: #fff; font-weight: 600; margin-left: 16px; }
+      #state { text-align: right; }
+      #label { font-size: 15px; }
+      #timer { font: 700 36px/1.1 Georgia, serif; font-variant-numeric: tabular-nums; }
       main {
         display: grid;
         grid-template-columns: 1fr 1.4fr 1.1fr;
@@ -102,119 +61,39 @@
         min-height: 0;
         overflow: auto;
       }
-      h2 {
-        font:
-          700 18px Georgia,
-          serif;
-        margin: 0 0 6px;
-      }
-      hr {
-        border: 0;
-        border-top: 1px solid var(--line);
-        margin: 16px 0;
-      }
-      p {
-        margin: 0 0 10px;
-        color: var(--muted);
-        font-size: 14px;
-      }
-      label {
-        display: block;
-        font-weight: 600;
-        margin: 8px 0 4px;
-        font-size: 14px;
-      }
+      h2 { font: 700 18px Georgia, serif; margin: 0 0 6px; }
+      hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+      p { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+      label { display: block; font-weight: 600; margin: 8px 0 4px; font-size: 14px; }
       input {
-        width: 100%;
-        padding: 8px 10px;
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        font: inherit;
+        width: 100%; padding: 8px 10px; border: 1px solid var(--line);
+        border-radius: 6px; font: inherit;
       }
       button {
-        margin-top: 10px;
-        background: var(--ink);
-        color: #fff;
-        border: 0;
-        border-radius: 6px;
-        padding: 10px 14px;
-        font: inherit;
-        font-weight: 600;
-        cursor: pointer;
+        margin-top: 10px; background: var(--ink); color: #fff; border: 0;
+        border-radius: 6px; padding: 10px 14px; font: inherit; font-weight: 600; cursor: pointer;
       }
-      button.live-btn {
-        background: var(--green);
-      }
-      button:disabled {
-        opacity: 0.5;
-        cursor: not-allowed;
-      }
-      .msg {
-        min-height: 1.4em;
-        margin-top: 8px;
-        font-weight: 600;
-        font-size: 14px;
-      }
-      .ok {
-        color: var(--green);
-      }
-      .err {
-        color: var(--red);
-      }
-      dl {
-        margin: 0 0 10px;
-        display: grid;
-        grid-template-columns: auto 1fr;
-        gap: 4px 12px;
-      }
-      dt {
-        color: var(--muted);
-      }
-      dd {
-        margin: 0;
-        font-weight: 600;
-        text-align: right;
-      }
-      code,
-      #log,
-      ol {
-        font:
-          12px/1.6 Consolas,
-          "Courier New",
-          monospace;
-      }
-      #qs {
-        columns: 2;
-        margin: 0;
-        padding-left: 24px;
-        user-select: none;
-      }
-      #qs li {
-        break-inside: avoid;
-      }
+      button.live-btn { background: var(--green); }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      .msg { min-height: 1.4em; margin-top: 8px; font-weight: 600; font-size: 14px; }
+      .ok { color: var(--green); }
+      .err { color: var(--red); }
+      dl { margin: 0 0 10px; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+      dt { color: var(--muted); }
+      dd { margin: 0; font-weight: 600; text-align: right; }
+      code, #log, ol { font: 12px/1.6 Consolas, "Courier New", monospace; }
+      #qs { columns: 2; margin: 0; padding-left: 24px; user-select: none; }
+      #qs li { break-inside: avoid; }
       #log {
-        white-space: pre;
-        overflow: auto;
-        flex: 1;
-        margin: 6px 0 0;
-        background: var(--paper);
-        padding: 8px;
-        border-radius: 6px;
+        white-space: pre; overflow: auto; flex: 1; margin: 6px 0 0;
+        background: var(--paper); padding: 8px; border-radius: 6px;
       }
       .set-card {
-        background: var(--paper);
-        border-radius: 6px;
-        padding: 8px;
-        margin-top: 8px;
-        font-size: 13px;
+        background: var(--paper); border-radius: 6px; padding: 8px; margin-top: 8px; font-size: 13px;
       }
       @media (max-width: 960px) {
-        body {
-          height: auto;
-        }
-        main {
-          grid-template-columns: 1fr;
-        }
+        body { height: auto; }
+        main { grid-template-columns: 1fr; }
       }
     </style>
   </head>
@@ -222,10 +101,7 @@
     <header>
       <div>
         <h1>Ghost Paper</h1>
-        <small
-          >Secure Exam Release Control •
-          <a href="/student" target="_blank">Open Student Portal →</a></small
-        >
+        <small>Secure Exam Release Control • <a href="/student" target="_blank">Open Student Portal →</a></small>
       </div>
       <div id="state">
         <div id="label">Connecting to backend...</div>
@@ -234,13 +110,9 @@
     </header>
 
     <main>
-      <!-- COLUMN 1: TRUSTEE APPROVALS (ONLINE + OFFLINE) -->
       <section>
         <h2>Online Trustee Approval (3 of 5)</h2>
-        <p>
-          Upload <code>trustee_N.json</code> to verify the manifest and approve
-          release.
-        </p>
+        <p>Upload <code>trustee_N.json</code> to verify the manifest and approve release.</p>
         <label for="tfile">Online Trustee File</label>
         <input id="tfile" type="file" accept=".json" />
         <button id="approve">Approve Online Release</button>
@@ -249,13 +121,8 @@
         <hr />
 
         <h2>Offline Trustee Dispatch (2 of 2)</h2>
-        <p>
-          Opens <strong>1.5 hours before T</strong> for offline centres
-          (401–500). Generates 4 jumbled sets + ≤200B payload.
-        </p>
-        <label for="otfile"
-          >Offline Trustee File (offline_trustee_1/2.json)</label
-        >
+        <p>Opens <strong>1.5 hours before T</strong> for offline centres (401–500). Generates 4 jumbled sets + ≤200B payload.</p>
+        <label for="otfile">Offline Trustee File (offline_trustee_1/2.json)</label>
         <input id="otfile" type="file" accept=".json" />
         <button id="oapprove">Approve Offline Dispatch</button>
         <div id="otmsg" class="msg"></div>
@@ -267,25 +134,16 @@
         <div id="oresult"></div>
       </section>
 
-      <!-- COLUMN 2: ONLINE CENTRE ACCESS & AUTO-LIVE -->
       <section>
         <h2>Online Centre Control (1–400)</h2>
-        <p>
-          When the timer reaches <code>00:00</code>,
-          <strong>Approve & Go Live</strong> is auto-clicked so students can
-          unlock papers.
-        </p>
-        <button id="golive" class="live-btn" disabled>
-          Approve & Go Live (Auto at 00:00)
-        </button>
+        <p>When the timer reaches <code>00:00</code>, <strong>Approve & Go Live</strong> is auto-clicked so students can unlock papers.</p>
+        <button id="golive" class="live-btn" disabled>Approve & Go Live (Auto at 00:00)</button>
         <div id="livemsg" class="msg"></div>
 
         <hr />
 
         <h2>Centre Verification View</h2>
-        <p>
-          View assigned questions (secret codes & keys are never displayed).
-        </p>
+        <p>View assigned questions (secret codes & keys are never displayed).</p>
         <label for="cid">Centre Number (1 to 500)</label>
         <input id="cid" type="number" min="1" max="500" />
         <label for="cred">Centre Credential</label>
@@ -293,41 +151,23 @@
         <button id="open">Verify & Preview Paper</button>
         <div id="cmsg" class="msg"></div>
         <div id="result">
-          <div id="ptitle" style="font-weight: 700; margin: 10px 0 6px"></div>
+          <div id="ptitle" style="font-weight:700;margin:10px 0 6px;"></div>
           <ol id="qs"></ol>
         </div>
       </section>
 
-      <!-- COLUMN 3: RELEASE DETAILS & AUDIT LOG -->
       <section>
         <h2>Release Details</h2>
         <dl>
-          <dt>Papers issued</dt>
-          <dd id="papers">-</dd>
-          <dt>Online approvals</dt>
-          <dd id="need">-</dd>
-          <dt>Offline approvals</dt>
-          <dd id="oneed">-</dd>
-          <dt>Online Live Status</dt>
-          <dd id="lstat">NOT LIVE</dd>
-          <dt>Release time (T)</dt>
-          <dd id="when">-</dd>
-          <dt>Access window</dt>
-          <dd id="win">-</dd>
+          <dt>Papers issued</dt><dd id="papers">-</dd>
+          <dt>Online approvals</dt><dd id="need">-</dd>
+          <dt>Offline approvals</dt><dd id="oneed">-</dd>
+          <dt>Online Live Status</dt><dd id="lstat">NOT LIVE</dd>
+          <dt>Release time (T)</dt><dd id="when">-</dd>
+          <dt>Access window</dt><dd id="win">-</dd>
         </dl>
         <p>Manifest Fingerprint<br /><code id="fp">-</code></p>
-        <h2>
-          Audit Log
-          <span
-            id="intact"
-            class="ok"
-            style="
-              font:
-                600 13px &quot;Segoe UI&quot;,
-                sans-serif;
-            "
-          ></span>
-        </h2>
+        <h2>Audit Log <span id="intact" class="ok" style="font:600 13px 'Segoe UI',sans-serif;"></span></h2>
         <pre id="log"></pre>
       </section>
     </main>
@@ -339,29 +179,18 @@
         const r = await fetch(
           path,
           body
-            ? {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(body),
-              }
-            : undefined,
+            ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+            : undefined
         );
         let d = {};
-        try {
-          d = await r.json();
-        } catch (e) {}
-        if (!r.ok)
-          throw new Error(d.error || "Request failed (" + r.status + ")");
+        try { d = await r.json(); } catch (e) {}
+        if (!r.ok) throw new Error(d.error || "Request failed (" + r.status + ")");
         return d;
       }
 
       const mmss = (s) => {
         s = Math.max(0, s);
-        return (
-          String(Math.floor(s / 60)).padStart(2, "0") +
-          ":" +
-          String(s % 60).padStart(2, "0")
-        );
+        return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
       };
       const say = (id, text, ok) => {
         const e = $(id);
@@ -379,13 +208,8 @@
           .sort((a, b) => a.center_id - b.center_id)
           .map((p) => p.center_id + ":" + p.paper_hash + "\n")
           .join("");
-        const buf = await crypto.subtle.digest(
-          "SHA-256",
-          new TextEncoder().encode(text),
-        );
-        return Array.from(new Uint8Array(buf))
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("");
+        const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
       }
 
       let deadline = 0;
@@ -395,13 +219,7 @@
       async function triggerGoLive(isAuto) {
         try {
           await api("/api/go-live", { auto: isAuto });
-          say(
-            "livemsg",
-            isAuto
-              ? "Timer hit 00:00 — Online Centre auto-approved & LIVE!"
-              : "Online Centre approved & LIVE!",
-            true,
-          );
+          say("livemsg", isAuto ? "Timer hit 00:00 — Online Centre auto-approved & LIVE!" : "Online Centre approved & LIVE!", true);
           $("golive").disabled = true;
           $("golive").textContent = "Online Exam is LIVE";
         } catch (e) {
@@ -421,7 +239,6 @@
         $("timer").textContent = mmss(left);
         if (left <= 0) {
           deadline = 0;
-          // Auto-click the Approve & Go Live button when countdown to start hits 00:00
           if (currentPhase === "APPROVED_WAITING_FOR_START" && !autoClicked) {
             autoClicked = true;
             setTimeout(() => triggerGoLive(true), 400);
@@ -433,18 +250,14 @@
 
       async function refresh() {
         try {
-          const s = await api("/api/status"),
-            st = s.status;
+          const s = await api("/api/status"), st = s.status;
           currentPhase = st.state;
           $("papers").textContent = s.papers + " (400 On / 100 Off)";
-          $("need").textContent =
-            st.approvals || s.threshold + "/" + s.threshold;
+          $("need").textContent = st.approvals || (s.threshold + "/" + s.threshold);
           $("oneed").textContent = st.offline_approvals;
           $("lstat").textContent = st.online_live ? "LIVE" : "NOT LIVE";
           $("lstat").className = st.online_live ? "ok" : "";
-          $("when").textContent = new Date(
-            s.release_time * 1000,
-          ).toLocaleTimeString();
+          $("when").textContent = new Date(s.release_time * 1000).toLocaleTimeString();
           $("win").textContent = s.window_minutes + " minutes";
           $("fp").textContent = s.manifest_hash.slice(0, 32) + "...";
 
@@ -461,7 +274,6 @@
             deadline = Date.now() + st.seconds_left * 1000;
             if (!st.online_live) {
               $("golive").disabled = false;
-              // If already open and not live yet (e.g. T was 0), auto-trigger live
               if (!autoClicked) {
                 autoClicked = true;
                 triggerGoLive(true);
@@ -481,16 +293,8 @@
           $("intact").textContent = l.intact ? "(intact)" : "(tampered)";
           $("intact").className = l.intact ? "ok" : "err";
           $("log").textContent = l.events
-            .map(
-              (e) =>
-                new Date(e.ts * 1000).toLocaleTimeString() +
-                "  " +
-                e.event +
-                " " +
-                Object.entries(e.detail)
-                  .map(([k, v]) => k + "=" + v)
-                  .join(" "),
-            )
+            .map((e) => new Date(e.ts * 1000).toLocaleTimeString() + "  " + e.event + " " +
+              Object.entries(e.detail).map(([k, v]) => k + "=" + v).join(" "))
             .join("\n");
         } catch (e) {
           deadline = 0;
@@ -505,20 +309,9 @@
           const t = JSON.parse(await f.text());
           const manifest = await paperSetFingerprint();
           const res = await api("/api/approve", {
-            trustee_id: t.trustee_id,
-            token: t.token,
-            shares: t.shares,
-            manifest,
+            trustee_id: t.trustee_id, token: t.token, shares: t.shares, manifest
           });
-          say(
-            "tmsg",
-            "Trustee " +
-              t.trustee_id +
-              " approved (" +
-              (res.approvals || res.state) +
-              ")",
-            true,
-          );
+          say("tmsg", "Trustee " + t.trustee_id + " approved (" + (res.approvals || res.state) + ")", true);
         } catch (e) {
           say("tmsg", e.message, false);
         }
@@ -527,24 +320,13 @@
 
       $("oapprove").onclick = async () => {
         const f = $("otfile").files[0];
-        if (!f)
-          return say("otmsg", "Choose an offline_trustee_N.json file.", false);
+        if (!f) return say("otmsg", "Choose an offline_trustee_N.json file.", false);
         try {
           const t = JSON.parse(await f.text());
           const res = await api("/api/offline/approve", {
-            trustee_id: t.trustee_id,
-            token: t.token,
-            shares: t.shares,
+            trustee_id: t.trustee_id, token: t.token, shares: t.shares
           });
-          say(
-            "otmsg",
-            "Offline Trustee " +
-              t.trustee_id +
-              " approved (" +
-              res.offline_approvals +
-              ")",
-            true,
-          );
+          say("otmsg", "Offline Trustee " + t.trustee_id + " approved (" + res.offline_approvals + ")", true);
         } catch (e) {
           say("otmsg", e.message, false);
         }
@@ -554,23 +336,14 @@
       $("odispatch").onclick = async () => {
         $("oresult").innerHTML = "";
         try {
-          const r = await api("/api/offline/dispatch", {
-            center_id: Number($("ocid").value),
-          });
-          say(
-            "odmsg",
-            `Dispatched 4 jumbled sets to Centre ${r.center_id} (Compact Payload: ${r.payload_bytes} bytes <= 200B)`,
-            true,
-          );
+          const r = await api("/api/offline/dispatch", { center_id: Number($("ocid").value) });
+          say("odmsg", `Dispatched 4 jumbled sets to Centre ${r.center_id} (Compact Payload: ${r.payload_bytes} bytes <= 200B)`, true);
           $("oresult").innerHTML =
             `<div class="set-card"><strong>Compact Release Payload (${r.payload_bytes} B):</strong><br><code style="word-break:break-all;">${r.compact_release_payload}</code></div>` +
-            r.sets
-              .map(
-                (s) =>
-                  `<div class="set-card"><strong>Set ${s.set}</strong> (${s.question_count} jumbled Qs)<br>
-               Key: <code>${s.set_decryption_key.slice(0, 16)}...</code> (encrypted)</div>`,
-              )
-              .join("");
+            r.sets.map((s) =>
+              `<div class="set-card"><strong>Set ${s.set}</strong> (${s.question_count} jumbled Qs)<br>
+               Key: <code>${s.set_decryption_key.slice(0, 16)}...</code> (encrypted)</div>`
+            ).join("");
         } catch (e) {
           say("odmsg", e.message, false);
         }
@@ -583,14 +356,11 @@
         try {
           const r = await api("/api/access", {
             center_id: Number($("cid").value),
-            credential: $("cred").value.trim(),
+            credential: $("cred").value.trim()
           });
           say("cmsg", "Paper verified (read-only preview).", true);
-          $("ptitle").textContent =
-            r.paper_id + " (" + r.questions.length + " questions)";
-          $("qs").innerHTML = r.questions
-            .map((q) => "<li>" + q.text + "</li>")
-            .join("");
+          $("ptitle").textContent = r.paper_id + " (" + r.questions.length + " questions)";
+          $("qs").innerHTML = r.questions.map((q) => "<li>" + q.text + "</li>").join("");
         } catch (e) {
           say("cmsg", e.message, false);
         }

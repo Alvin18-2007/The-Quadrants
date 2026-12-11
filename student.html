@@ -12,27 +12,19 @@
         --line: #d5dbe4;
         --green: #1c7c54;
         --red: #b8322a;
+        --amber: #8a5a00;
       }
-      * {
-        box-sizing: border-box;
-      }
+      * { box-sizing: border-box; }
       body {
         margin: 0;
         background: var(--paper);
         color: var(--ink);
-        font:
-          15px/1.5 "Segoe UI",
-          system-ui,
-          sans-serif;
-        /* Anti-copy protection */
+        font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
         user-select: none;
         -webkit-user-select: none;
       }
-      /* Block printing of the question paper */
       @media print {
-        body {
-          display: none !important;
-        }
+        body { display: none !important; }
       }
       header {
         background: var(--ink);
@@ -42,12 +34,16 @@
         justify-content: space-between;
         align-items: center;
       }
-      h1 {
-        font:
-          700 24px Georgia,
-          serif;
-        margin: 0;
+      h1 { font: 700 24px Georgia, serif; margin: 0; }
+      #status-bar {
+        padding: 10px 28px;
+        font-weight: 600;
+        color: #fff;
+        background: var(--amber);
+        font-size: 14px;
       }
+      #status-bar.live { background: var(--green); }
+      #status-bar.closed { background: var(--red); }
       main {
         max-width: 900px;
         margin: 24px auto;
@@ -60,62 +56,30 @@
         padding: 24px;
         margin-bottom: 20px;
       }
-      label {
-        display: block;
-        font-weight: 600;
-        margin: 12px 0 4px;
+      label { display: block; font-weight: 600; margin: 12px 0 4px; }
+      input[type="number"], input[type="password"], input[type="text"] {
+        width: 100%; padding: 10px; border: 1px solid var(--line);
+        border-radius: 6px; font: inherit;
       }
-      input {
-        width: 100%;
-        padding: 10px;
-        border: 1px solid var(--line);
-        border-radius: 6px;
-        font: inherit;
+      .toggle-row {
+        display: flex; align-items: center; gap: 8px; margin-top: 10px;
+        font-size: 14px; color: var(--muted); cursor: pointer;
       }
       button {
-        margin-top: 16px;
-        background: var(--green);
-        color: #fff;
-        border: 0;
-        border-radius: 6px;
-        padding: 11px 18px;
-        font: inherit;
-        font-weight: 600;
-        cursor: pointer;
+        margin-top: 16px; background: var(--green); color: #fff; border: 0;
+        border-radius: 6px; padding: 11px 18px; font: inherit; font-weight: 600; cursor: pointer;
       }
-      .msg {
-        margin-top: 12px;
-        font-weight: 600;
-      }
-      .ok {
-        color: var(--green);
-      }
-      .err {
-        color: var(--red);
-      }
-      #paper-box {
-        display: none;
-        position: relative;
-      }
-      #qs {
-        padding-left: 24px;
-      }
-      #qs li {
-        padding: 6px 0;
-        border-bottom: 1px solid #edf0f5;
-      }
+      .msg { margin-top: 12px; font-weight: 600; }
+      .ok { color: var(--green); }
+      .err { color: var(--red); }
+      #paper-box { display: none; position: relative; }
+      #qs { padding-left: 24px; }
+      #qs li { padding: 6px 0; border-bottom: 1px solid #edf0f5; }
       .watermark {
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 48px;
-        font-weight: 700;
-        color: rgba(20, 33, 61, 0.05);
-        transform: rotate(-25deg);
-        z-index: 999;
+        position: fixed; inset: 0; pointer-events: none;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 48px; font-weight: 700; color: rgba(20, 33, 61, 0.05);
+        transform: rotate(-25deg); z-index: 999;
       }
     </style>
   </head>
@@ -123,50 +87,38 @@
     <header>
       <div>
         <h1>Ghost Paper — Student Portal</h1>
-        <small
-          >Protected Examination View (No Copy / No Print / No Secret
-          Codes)</small
-        >
+        <small>Protected Examination View (No Copy / No Print / No Secret Codes)</small>
       </div>
-      <div
-        id="timer"
-        style="
-          font:
-            700 22px Georgia,
-            serif;
-        "
-      ></div>
+      <div id="timer" style="font:700 22px Georgia,serif;"></div>
     </header>
+    <div id="status-bar">Checking exam status...</div>
 
     <main>
       <div class="card" id="login-box">
-        <h2 style="margin-top: 0">Enter Examination Credentials</h2>
-        <p style="color: var(--muted)">
-          Enter your Centre Number, Centre Code, and Decryption Key provided by
-          your invigilator.
+        <h2 style="margin-top:0;">Enter Examination Credentials</h2>
+        <p style="color:var(--muted);">
+          Enter your Centre Number, Centre Code (from <code>centre_credentials.csv</code>),
+          and Decryption Key (from <code>decryption_keys.csv</code>).
         </p>
         <label for="cid">Centre Number (1–500)</label>
         <input id="cid" type="number" min="1" max="500" placeholder="e.g. 1" />
+
         <label for="ccode">Centre Code</label>
-        <input
-          id="ccode"
-          type="password"
-          autocomplete="off"
-          placeholder="Enter centre code"
-        />
+        <input id="ccode" type="password" autocomplete="off" placeholder="Paste credential from centre_credentials.csv" />
+
         <label for="dkey">Decryption Key</label>
-        <input
-          id="dkey"
-          type="password"
-          autocomplete="off"
-          placeholder="Enter decryption key"
-        />
+        <input id="dkey" type="password" autocomplete="off" placeholder="Paste key from decryption_keys.csv" />
+
+        <label class="toggle-row">
+          <input id="show" type="checkbox" /> Show Centre Code & Decryption Key
+        </label>
+
         <button id="unlock">Unlock Question Paper</button>
         <div id="msg" class="msg"></div>
       </div>
 
       <div class="card" id="paper-box">
-        <h2 id="ptitle" style="margin-top: 0"></h2>
+        <h2 id="ptitle" style="margin-top:0;"></h2>
         <ol id="qs"></ol>
       </div>
     </main>
@@ -176,44 +128,80 @@
     <script>
       const $ = (id) => document.getElementById(id);
 
-      // Block common copy / print / save / inspect shortcuts
       document.addEventListener("keydown", (e) => {
-        if (
-          (e.ctrlKey || e.metaKey) &&
-          ["c", "p", "s", "u", "a"].includes(e.key.toLowerCase())
-        ) {
+        if ((e.ctrlKey || e.metaKey) && ["c", "p", "s", "u", "a"].includes(e.key.toLowerCase())) {
           e.preventDefault();
         }
       });
 
+      $("show").onchange = () => {
+        const type = $("show").checked ? "text" : "password";
+        $("ccode").type = type;
+        $("dkey").type = type;
+      };
+
+      async function pollStatus() {
+        try {
+          const r = await fetch("/api/status");
+          const s = await r.json();
+          const st = s.status;
+          const bar = $("status-bar");
+          if (st.state === "OPEN" && st.online_live) {
+            bar.textContent = "EXAM IS LIVE — You may unlock your question paper now.";
+            bar.className = "live";
+          } else if (st.state === "AWAITING_APPROVALS") {
+            bar.textContent = `LOCKED — Waiting for trustee approvals (${st.approvals})`;
+            bar.className = "";
+          } else if (st.state === "APPROVED_WAITING_FOR_START") {
+            bar.textContent = `APPROVED — Exam goes live automatically in ${st.opens_in_seconds}s`;
+            bar.className = "";
+          } else {
+            bar.textContent = "CLOSED — Examination release window has ended.";
+            bar.className = "closed";
+          }
+        } catch {
+          $("status-bar").textContent = "Server offline. Start node server.js";
+          $("status-bar").className = "closed";
+        }
+      }
+      pollStatus();
+      setInterval(pollStatus, 2000);
+
       $("unlock").onclick = async () => {
         const msg = $("msg");
         msg.textContent = "";
+        const cid = Number($("cid").value);
+        const ccode = $("ccode").value.trim();
+        const dkey = $("dkey").value.trim();
+
+        if (!cid || cid < 1 || cid > 500) {
+          msg.textContent = "Enter a valid Centre Number between 1 and 500.";
+          msg.className = "msg err";
+          return;
+        }
+        if (!ccode || !dkey) {
+          msg.textContent = "Please enter both your Centre Code and Decryption Key.";
+          msg.className = "msg err";
+          return;
+        }
+
         try {
-          const cid = Number($("cid").value);
           const r = await fetch("/api/student/access", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              center_id: cid,
-              center_code: $("ccode").value.trim(),
-              decryption_key: $("dkey").value.trim(),
-            }),
+            body: JSON.stringify({ center_id: cid, center_code: ccode, decryption_key: dkey }),
           });
-          const d = await r.json();
-          if (!r.ok) throw new Error(d.error || "Access denied");
+          let d = {};
+          try { d = await r.json(); } catch {}
+          if (!r.ok) throw new Error(d.error || "Access denied (" + r.status + ")");
 
-          // Clear sensitive inputs immediately so keys cannot be copied from the DOM
           $("ccode").value = "";
           $("dkey").value = "";
           $("login-box").style.display = "none";
           $("paper-box").style.display = "block";
-          $("ptitle").textContent =
-            "Question Paper (" + d.questions.length + " Questions)";
+          $("ptitle").textContent = "Question Paper (" + d.questions.length + " Questions)";
           $("wm").textContent = "CENTRE " + cid + " — CONFIDENTIAL";
-          $("qs").innerHTML = d.questions
-            .map((q) => "<li>" + q.text + "</li>")
-            .join("");
+          $("qs").innerHTML = d.questions.map((q) => "<li>" + q.text + "</li>").join("");
 
           let left = d.seconds_left;
           const tick = setInterval(() => {

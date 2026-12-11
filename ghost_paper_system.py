@@ -413,7 +413,6 @@ def provision(papers: List[ExamPaper], time_service: TimeService,
             commitments[(t.trustee_id, p.center_id)] = _commit(t.trustee_id, p.center_id, share)
 
         if p.is_offline:
-            # 2-of-2 Shamir split directly on the paper key for 1.5h pre-exam offline dispatch
             for ot, oshare in zip(offline_trustees, split_secret(key, OFFLINE_NUM_TRUSTEES, 2)):
                 ot.shares[p.center_id] = oshare
                 offline_commitments[(ot.trustee_id, p.center_id)] = _commit(
@@ -473,11 +472,20 @@ class ReleaseController:
         return list(self._log)
 
     def _refresh(self) -> None:
-        if self._close_at is not None and not self._closed and self._clock() >= self._close_at:
+        now = self._clock()
+        if self._close_at is not None and not self._closed and now >= self._close_at:
             self._closed = True
             self._online_live = False
             self._submitted.clear()
             self._record("WINDOW_CLOSED")
+        elif (
+            self._open_at is not None
+            and not self._closed
+            and now >= self._open_at
+            and not self._online_live
+        ):
+            self._online_live = True
+            self._record("ONLINE_CENTER_LIVE", trigger="auto_timer")
 
     def status(self) -> dict:
         with self._lock:
@@ -502,8 +510,6 @@ class ReleaseController:
             return {"state": "OPEN", "seconds_left": round(self._close_at - now), **base}
 
     def approve_online_live(self, auto: bool = False) -> dict:
-        """Called when the online centre 'Approve & Go Live' button is clicked
-        (or auto-clicked when the countdown timer hits zero)."""
         with self._lock:
             self._refresh()
             st = self.status()
@@ -544,10 +550,10 @@ class ReleaseController:
                 self._open_at = max(self._clock(), self._not_before)
                 self._close_at = self._open_at + self.window
                 self._record("WINDOW_OPENED", opens_at=self._open_at, closes_at=self._close_at)
+                self._refresh()
             return self.status()
 
     def submit_offline_approval(self, trustee_id: int, token: str, shares: Dict[int, Share]) -> dict:
-        """2-of-2 approval by the 2 offline trustees (1.5 hours before exam)."""
         with self._lock:
             expected = self._offline_trustee_hash.get(trustee_id)
             if expected is None or not hmac.compare_digest(expected, _h(token)):
@@ -571,8 +577,6 @@ class ReleaseController:
             return self.status()
 
     def dispatch_offline_sets(self, center_id: int, bank_text: Dict[str, str]) -> dict:
-        """Generates 4 jumbled encrypted sets (A-D) + compact <=200-byte release payload
-        for an offline centre (401-500) once both offline trustees approve."""
         with self._lock:
             if center_id not in self._papers or not self._papers[center_id][2]:
                 raise AccessDenied(f"centre {center_id} is not an offline centre (401-500)")
@@ -590,7 +594,6 @@ class ReleaseController:
             obj = json.loads(payload)
             base_qs = list(obj["questions"])
 
-            # Create 4 jumbled sets (A, B, C, D), each encrypted with its own key
             sets_out = []
             seeds = []
             for label in OFFLINE_SET_LABELS:
@@ -614,8 +617,6 @@ class ReleaseController:
                     "first_3_preview": [bank_text[q] for q in jumbled[:3]],
                 })
 
-            # Compact offline release payload <= 200 bytes:
-            # 2B center_id + 32B master key + 16B (4x4B seeds) + 32B HMAC = 82 bytes raw (~112B b64)
             header = struct.pack(">H", center_id) + raw_key + struct.pack(">4I", *seeds)
             mac = hmac.new(_derive(raw_key, b"offline"), header, hashlib.sha256).digest()
             compact_payload = base64.urlsafe_b64encode(header + mac).decode("ascii")
@@ -634,8 +635,9 @@ class ReleaseController:
     def access_paper(self, center_id: int, credential: str) -> dict:
         with self._lock:
             self._refresh()
+            clean_cred = credential.strip().strip('"').strip("'")
             expected = self._centre_hash.get(center_id)
-            if expected is None or not hmac.compare_digest(expected, _h(credential)):
+            if expected is None or not hmac.compare_digest(expected, _h(clean_cred)):
                 self._record("ACCESS_DENIED", center=center_id, reason="bad credential")
                 raise AccessDenied("invalid centre credential")
             state = self.status()["state"]
@@ -661,7 +663,6 @@ class ReleaseController:
 
             obj = json.loads(payload)
             self._record("ACCESS_GRANTED", center=center_id)
-            # Never return raw secret code/ciphertext to prevent replication
             return {
                 "paper_id": obj["paper_id"],
                 "is_offline": is_offline,
@@ -670,26 +671,37 @@ class ReleaseController:
             }
 
     def student_access_paper(self, center_id: int, center_code: str, decryption_key: str) -> dict:
-        """Student-only portal endpoint. Requires centre number, centre code, and decryption key.
-        Returns ONLY the question text—no secret codes, hashes, or keys."""
         with self._lock:
             self._refresh()
             st = self.status()
-            if st["state"] != "OPEN" or not self._online_live:
-                raise AccessDenied("exam is not live yet; wait for online centre approval")
+            if st["state"] == "AWAITING_APPROVALS":
+                raise AccessDenied(f"Exam locked: waiting for trustee approvals ({st['approvals']})")
+            if st["state"] == "APPROVED_WAITING_FOR_START":
+                raise AccessDenied(f"Exam locked: opens in {st['opens_in_seconds']}s")
+            if st["state"] == "CLOSED":
+                raise AccessDenied("Exam access window has closed")
+            if not self._online_live:
+                raise AccessDenied("Exam is not live yet; wait for online centre approval")
+
+            if center_id not in self._papers:
+                raise AccessDenied("Invalid centre number (must be 1 to 500)")
+
+            clean_code = center_code.strip().strip('"').strip("'")
+            clean_key = decryption_key.strip().strip('"').strip("'")
+
             expected = self._centre_hash.get(center_id)
-            if expected is None or not hmac.compare_digest(expected, _h(center_code)):
+            if expected is None or not hmac.compare_digest(expected, _h(clean_code)):
                 self._record("STUDENT_DENIED", center=center_id, reason="bad centre code")
-                raise AccessDenied("invalid centre number or centre code")
+                raise AccessDenied("Invalid Centre Code (check centre_credentials.csv)")
 
             code, paper_hash, _ = self._papers[center_id]
             try:
-                payload = decrypt_paper_payload(code, decryption_key.strip())
+                payload = decrypt_paper_payload(code, clean_key)
                 if hashlib.sha256(payload.encode("utf-8")).hexdigest() != paper_hash:
                     raise ValueError("hash mismatch")
             except Exception:
                 self._record("STUDENT_DENIED", center=center_id, reason="bad decryption key")
-                raise AccessDenied("invalid decryption key")
+                raise AccessDenied("Invalid Decryption Key (check decryption_keys.csv)")
 
             obj = json.loads(payload)
             self._record("STUDENT_ACCESS_GRANTED", center=center_id)

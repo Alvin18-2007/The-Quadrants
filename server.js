@@ -1,6 +1,6 @@
 // Ghost Paper - Node.js server (no npm install needed).
 //   node server.js          -> release time T = now
-//   node server.js 60       -> release time T = 60 seconds from now
+//   node server.js 20       -> release time T = 20 seconds from now
 //   Control Portal: http://127.0.0.1:8000
 //   Student Portal: http://127.0.0.1:8000/student
 const http = require("http");
@@ -14,17 +14,15 @@ const releaseIn = process.argv[2] || "0";
 const python =
   process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 
-console.log(
-  "Starting backend and generating 500 papers (400 online, 100 offline)...",
-);
+console.log("Starting backend and generating 500 papers (400 online, 100 offline)...");
 const backend = spawn(
   python,
   [path.join(__dirname, "ghost_paper_system.py"), "--worker", releaseIn],
-  { stdio: ["pipe", "pipe", "inherit"] },
+  { stdio: ["pipe", "pipe", "inherit"] }
 );
 
 backend.on("error", () => {
-  console.error("Could not start Python. Set PYTHON=<path> and retry.");
+  console.error("Could not start Python. Set PYTHON=<path to python> and retry.");
   process.exit(1);
 });
 backend.on("exit", () => {
@@ -73,7 +71,7 @@ function send(res, code, body, type = "application/json") {
   res.end(
     typeof body === "string" || Buffer.isBuffer(body)
       ? body
-      : JSON.stringify(body),
+      : JSON.stringify(body)
   );
 }
 
@@ -111,38 +109,35 @@ const POST = {
 http
   .createServer(async (req, res) => {
     try {
-      if (
-        req.method === "GET" &&
-        (req.url === "/" || req.url === "/index.html")
-      ) {
+      const pathname = new URL(req.url, `http://127.0.0.1:${PORT}`).pathname;
+
+      if (req.method === "GET" && (pathname === "/" || pathname === "/index.html")) {
         return send(
           res,
           200,
           fs.readFileSync(path.join(__dirname, "index.html")),
-          "text/html; charset=utf-8",
+          "text/html; charset=utf-8"
         );
       }
-      if (
-        req.method === "GET" &&
-        (req.url === "/student" || req.url === "/student.html")
-      ) {
+      if (req.method === "GET" && (pathname === "/student" || pathname === "/student.html")) {
         return send(
           res,
           200,
           fs.readFileSync(path.join(__dirname, "student.html")),
-          "text/html; charset=utf-8",
+          "text/html; charset=utf-8"
         );
       }
+
       let op,
         data = {};
-      if (req.method === "GET") op = GET[req.url];
+      if (req.method === "GET") op = GET[pathname];
       else if (req.method === "POST") {
-        op = POST[req.url];
+        op = POST[pathname];
         if (op) {
           try {
             data = JSON.parse(await readBody(req));
           } catch (e) {
-            return send(res, 400, { error: "invalid request" });
+            return send(res, 400, { error: "invalid JSON request" });
           }
         }
       }
